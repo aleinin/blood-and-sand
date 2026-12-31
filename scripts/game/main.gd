@@ -27,6 +27,7 @@ var session := Session.new()
 var client: ClientView   ## set only while playing in someone else's game
 var bot: PlayerBot
 var slowmo := SlowMo.new()
+var tutorial: Tutorial     ## set only in the practice fight
 var _spotlight: Fighter
 var _shake := 0.0
 var _focus := Vector3.ZERO
@@ -70,6 +71,7 @@ func _ready() -> void:
 	_rng.randomize()
 	menu.fight_chosen.connect(_new_run)
 	menu.run_continued.connect(start)
+	menu.tutorial_pressed.connect(_start_tutorial)
 	menu.lap_pressed.connect(func() -> void:
 		lap += 1
 		beaten.clear()
@@ -117,6 +119,7 @@ func _show_lobby() -> void:
 
 
 func _stop_fight() -> void:
+	_end_tutorial()
 	running = false
 	loading = false
 	_count = 0.0
@@ -205,6 +208,7 @@ func _new_run(index: int) -> void:
 
 ## Solo, or as host.
 func start(index: int) -> void:
+	_end_tutorial()
 	client = null
 	fight_index = index
 	var names: Array = [session.my_name if session.online() else "You"]
@@ -229,6 +233,33 @@ func start(index: int) -> void:
 		session.stamp_now = _stamp
 		session.begin_fight(index, _roster_now, _peer_fighter, _stamp)
 	_begin()
+
+
+func _start_tutorial() -> void:
+	_stop_fight()
+	fight_index = 0
+	_build(roster(0, ["You"], [session.my_style]), 1)
+	tutorial = Tutorial.new(me, sim.by_id(2))
+	hud.lesson = tutorial
+	hud.show_intent = true
+	_next_lesson(0)
+
+
+## Shows the card for a lesson with the fight frozen, or finishes.
+func _next_lesson(index: int) -> void:
+	running = false
+	slowmo.reset()
+	tutorial.begin(index)
+	if tutorial.finished():
+		_stop_fight()
+		menu.tutorial_done()
+	else: menu.lesson(tutorial, _resume, _next_lesson.bind(index + 1))
+
+
+func _end_tutorial() -> void:
+	tutorial = null
+	hud.lesson = null
+	hud.show_intent = menu.settings.intent
 
 
 func _join_fight(index: int, people: Array, my_id: int, stamp: int) -> void:
@@ -293,7 +324,9 @@ func _resume() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and ending < 0.0:
+	if event.is_action_pressed("ui_cancel") and menu.visible and menu.back.is_valid(): menu.back.call()
+	elif tutorial and running and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_T: _next_lesson(tutorial.at + 1)
+	elif event.is_action_pressed("ui_cancel") and ending < 0.0:
 		if menu.visible and menu.paused: _resume()
 		elif running:
 			if not session.online():
@@ -321,6 +354,7 @@ func _physics_process(delta: float) -> void:
 	if session.hosting(): _admit_returning()
 	if client: _follow_host(delta)
 	else: _run_fight(delta)
+	if tutorial and tutorial.ready_for_next(): _next_lesson(tutorial.at + 1)
 	if running: hud.note = "You have fallen. Your companions fight on." if not me.alive() and ending < 0.0 and sim.winner() == 0 else ""
 	if ending < 0.0 and sim.winner() != 0:
 		ending = 0.0
@@ -385,8 +419,10 @@ func _run_fight(delta: float) -> void:
 		inputs[id] = session.next_input(peer)
 		if ending >= 0.0: inputs[id] = FighterInput.new()
 		f.view_time = clampf(session.players[peer].view, sim.time - CombatSim.MAX_LAG, sim.time)
+	if tutorial: inputs[tutorial.partner.id] = tutorial.think(delta)
 	sim.step(delta, inputs)
 	var events := sim.take_events()
+	if tutorial: tutorial.watch(events)
 	for e in events: _show(e)
 	if not session.hosting(): return
 	_outbox.append_array(events)
@@ -592,7 +628,7 @@ func _process(delta: float) -> void:
 	camera.position = _focus + Vector3(0, 8.4 + near_wall * 0.35, 7.8 - near_wall * 0.85) + jolt
 	camera.look_at(_focus + Vector3(0, 0.7, 0) + jolt)
 	for v: FighterView in views.values():
-		v.guide = v.fighter == me and menu.settings.reach and running
+		v.guide = v.fighter == me and (menu.settings.reach or tutorial != null) and running
 	_move_shields(delta * Engine.time_scale)
 	if _demo >= 0: _demo_step()
 

@@ -1,21 +1,21 @@
 {
  "chances": [55, 28, 13, 4],
  "boons": {
-  "damage": {"name": "Keen edge", "text": "+{v} damage", "values": [0.08, 0.14, 0.22, 0.35]},
-  "health": {"name": "Thick hide", "text": "+{v} maximum health", "values": [0.12, 0.2, 0.32, 0.5]},
-  "haste": {"name": "Quick hands", "text": "Attacks are {v} faster", "values": [0.06, 0.1, 0.15, 0.22]},
-  "speed": {"name": "Fleet foot", "text": "Move {v} faster", "values": [0.06, 0.1, 0.15, 0.22]},
-  "stamina": {"name": "Deep lungs", "text": "+{v} stamina, and it returns faster", "values": [0.15, 0.25, 0.4, 0.6]},
-  "ult": {"name": "Crowd favourite", "text": "Ultimate charges {v} faster", "values": [0.15, 0.25, 0.4, 0.6]},
-  "leech": {"name": "Blood drinker", "text": "Heal for {v} of damage dealt", "values": [0.02, 0.035, 0.05, 0.08]},
-  "cooldown": {"name": "Cold focus", "text": "Abilities return {v} sooner", "values": [0.1, 0.16, 0.24, 0.35]},
-  "armor": {"name": "Iron skin", "text": "Take {v} less damage", "values": [0.06, 0.1, 0.15, 0.22]},
-  "crit": {"name": "Executioner", "text": "+{v} damage to broken enemies", "values": [0.25, 0.4, 0.6, 0.9]},
-  "counter": {"name": "Counterpuncher", "text": "+{v} on the hit after a perfect parry or dodge", "values": [0.25, 0.4, 0.6, 0.9]},
-  "mend": {"name": "Second wind", "text": "Perfect parries and dodges heal {v}", "percent": false, "values": [3, 5, 8, 12]},
-  "burn": {"name": "Burning blades", "text": "Hits set enemies alight for {v} damage", "percent": false, "values": [0, 0, 9, 16]},
-  "shock": {"name": "Shockwave", "text": "Perfect parries and dodges stagger enemies within {v} m", "percent": false, "values": [0, 0, 2.5, 4]},
-  "start": {"name": "Chosen of Mars", "text": "Start every fight with your ultimate ready", "values": [0, 0, 0, 1]},
-  "defy": {"name": "Defy death", "text": "Once per fight, survive a killing blow with {v} health", "values": [0, 0, 0, 0.35]}
+  "damage": {"name": "Keen edge", "text": "+{v} damage", "values": [0.08, 0.14, 0.22, 0.35], "help": "Every attack hurts more."},
+  "health": {"name": "Thick hide", "text": "+{v} maximum health", "values": [0.12, 0.2, 0.32, 0.5], "help": "You can take more hits."},
+  "haste": {"name": "Quick hands", "text": "Attacks are {v} faster", "values": [0.06, 0.1, 0.15, 0.22], "help": "Swings start and recover sooner."},
+  "speed": {"name": "Fleet foot", "text": "Move {v} faster", "values": [0.06, 0.1, 0.15, 0.22], "help": "Walking and sprinting."},
+  "stamina": {"name": "Deep lungs", "text": "+{v} stamina, and it returns faster", "values": [0.15, 0.25, 0.4, 0.6], "help": "The green bar. Attacks, dodges, blocks and sprinting use it."},
+  "ult": {"name": "Crowd favourite", "text": "Ultimate charges {v} faster", "values": [0.15, 0.25, 0.4, 0.6], "help": "The big circle marked R fills sooner."},
+  "leech": {"name": "Blood drinker", "text": "Heal for {v} of damage dealt", "values": [0.02, 0.035, 0.05, 0.08], "help": "Attack to win back health."},
+  "cooldown": {"name": "Cold focus", "text": "Abilities return {v} sooner", "values": [0.1, 0.16, 0.24, 0.35], "help": "For Q, E and F."},
+  "armor": {"name": "Iron skin", "text": "Take {v} less damage", "values": [0.06, 0.1, 0.15, 0.22], "help": "Everything that hits you hurts less."},
+  "crit": {"name": "Executioner", "text": "+{v} damage to broken enemies", "values": [0.25, 0.4, 0.6, 0.9], "help": "Broken means their gold bar is full. Those hits already do double."},
+  "counter": {"name": "Counterpuncher", "text": "+{v} on the hit after a perfect parry or dodge", "values": [0.25, 0.4, 0.6, 0.9], "help": "Strike while COUNTER READY shows."},
+  "mend": {"name": "Second wind", "text": "Perfect parries and dodges heal {v}", "percent": false, "values": [3, 5, 8, 12], "help": "Block or dodge at the last moment to heal."},
+  "burn": {"name": "Burning blades", "text": "Hits set enemies alight for {v} damage", "percent": false, "values": [0, 0, 9, 16], "help": "Spread over 3 seconds. Keep hitting to keep them burning."},
+  "shock": {"name": "Shockwave", "text": "Perfect parries and dodges stagger enemies within {v} m", "percent": false, "values": [0, 0, 2.5, 4], "help": "Block or dodge at the last moment to rattle everyone close."},
+  "start": {"name": "Chosen of Mars", "text": "Start every fight with your ultimate ready", "values": [0, 0, 0, 1], "help": "Press R as soon as the fight begins."},
+  "defy": {"name": "Defy death", "text": "Once per fight, survive a killing blow with {v} health", "values": [0, 0, 0, 0.35], "help": "Instead of falling, you stay up."}
  }
 }

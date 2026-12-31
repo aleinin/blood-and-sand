@@ -31,8 +31,22 @@ static func title(b: Array) -> String:
 
 static func text(b: Array) -> String:
 	var d: Dictionary = DB.boons().boons[b[0]]
-	var v := value(b[0], b[1])
-	return String(d.text).replace("{v}", str(roundi(v * 100.0)) + "%" if d.get("percent", true) else str(snappedf(v, 0.1)).trim_suffix(".0"))
+	return String(d.text).replace("{v}", _amount(d, value(b[0], b[1])))
+
+
+static func _amount(d: Dictionary, v: float) -> String:
+	return str(roundi(v * 100.0)) + "%" if d.get("percent", true) else str(snappedf(v, 0.1)).trim_suffix(".0")
+
+
+## The same line with the whole span of values, from the weakest find to the best.
+static func span(id: String) -> String:
+	var d: Dictionary = DB.boons().boons[id]
+	var real: Array = d.values.filter(func(v: float) -> bool: return v > 0.0)
+	var low := _amount(d, real[0])
+	return String(d.text).replace("{v}", low if real.size() == 1 else low.trim_suffix("%") + " to " + _amount(d, real[-1]))
+
+
+static func help(id: String) -> String: return DB.boons().boons[id].help
 
 
 ## True for something that really is a boon; used on data from other computers.

@@ -11,4 +11,4 @@ for s in player dual net; do
 done
 timeout 70 "$G" --headless --path . --script res://tests/run_input.gd > "$L/input.log" 2>&1 &
 wait
-for p in rules input identity early_player bull_player early_dual bull_dual early_net bull_net coop; do echo "== $p"; grep -E "ERROR|res://|FAIL|passed|failed|/30|weapon |marks |/16" "$L/$p.log" | head -24; done
+for p in rules input identity early_player bull_player early_dual bull_dual early_net bull_net coop; do echo "== $p"; grep -E "ERROR|res://|FAIL|passed|failed|/30|weapon |marks |tutorial |/16" "$L/$p.log" | head -24; done

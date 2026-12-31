@@ -4,7 +4,7 @@ extends VBoxContainer
 
 signal chosen(index: int)
 
-const CELL := Vector2(250, 190)
+const CELL := Vector2(290, 268)
 
 var offers: Array = []
 var auto := false   ## bots pull and pick by themselves
@@ -137,3 +137,4 @@ class Reel extends Control:
 		draw_string(font, Vector2(0, y + 24), String(Boons.RARITIES[b[1]]).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, size.x, 18, Color("160e08"))
 		draw_string(font, Vector2(0, y + 82), Boons.title(b), HORIZONTAL_ALIGNMENT_CENTER, size.x, 27, c.lightened(0.45))
 		draw_multiline_string(font, Vector2(14, y + 118), Boons.text(b), HORIZONTAL_ALIGNMENT_CENTER, size.x - 28, 18, 3, Color("f2e6cf"))
+		draw_multiline_string(font, Vector2(14, y + 202), Boons.help(b[0]), HORIZONTAL_ALIGNMENT_CENTER, size.x - 28, 15, 3, Color("b8a88c"))

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+- A playable tutorial: nine short lessons that teach the signs, bars and special states, against a partner who cannot kill you.
+- "What everything means", a guide to every sign, word and reward, from the main menu or while paused.
+- Slot machine cards explain each reward in plain words.
+
 ## 0.6.0
 - A launcher that installs the game and keeps it up to date.
 - The mark on the sand now shows exactly what your next attack will hit. Enemy attacks show theirs the same way.

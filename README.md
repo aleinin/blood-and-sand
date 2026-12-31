@@ -49,7 +49,7 @@ To run every part at once in Git Bash: `./run_checks.sh <path to the Godot conso
 Online tests: `tests/net_test.sh <Godot console exe> <players> <fight> <delay ms> [log folder] [drop|slowload|next]` plays a full fight between separate copies of the game. The last word adds a dropped player, a slow loader, or a second fight straight after.
 
 ## Release
-Update `RELEASE_NOTES.md` and the version in `project.godot`, then push a tag such as `v0.3.0`. GitHub builds and publishes the game, the launcher and `manifest.txt`, which tells launchers what changed. `launcher/build.ps1` builds the launcher locally with the compiler included in Windows. If network messages change, raise `VERSION` in `scripts/net/session.gd`.
+Update `RELEASE_NOTES.md` and the version in `project.godot`, then push a tag such as `v0.3.0`. The tutorial lives in `scripts/game/tutorial.gd` and the guide text in `scripts/ui/menu.gd`; update both when a sign or word changes. GitHub builds and publishes the game, the launcher and `manifest.txt`, which tells launchers what changed. `launcher/build.ps1` builds the launcher locally with the compiler included in Windows. If network messages change, raise `VERSION` in `scripts/net/session.gd`.
 
 ## Add content
 Edit the JSON in `data/`: `attacks.json` (timing, steps, damage; reach comes from the animation), `fighters.json` (stats, look, AI patterns), `fights.json` (encounters), `boons.json` (slot machine effects and odds).

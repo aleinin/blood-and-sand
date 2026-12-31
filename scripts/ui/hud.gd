@@ -12,6 +12,7 @@ var camera: Camera3D
 var locked: Fighter
 var show_intent := true
 var note := ""
+var lesson: Tutorial   ## set while practising
 var big := ""
 var _words: Array = []
 var _lag: Dictionary = {}
@@ -50,6 +51,7 @@ func _draw() -> void:
 			draw_rect(Rect2(Vector2.ONE * i * 9.0, size - Vector2.ONE * i * 18.0), Color(0.6, 0.04, 0.02, _hurt * 0.3), false, 18.0)
 	_player_panel()
 	_team_list()
+	if lesson and not lesson.finished(): _lesson()
 	if big != "": _text(big, size * Vector2(0.5, 0.36), 96, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	if note != "": _text(note, Vector2(size.x * 0.5, 120), 26, PARCHMENT, HORIZONTAL_ALIGNMENT_CENTER)
 	for f in sim.fighters:
@@ -140,9 +142,7 @@ func _enemy(f: Fighter) -> void:
 		_text("BROKEN: STRIKE!", p - Vector2(0, 14), 20, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	elif show_intent and f.attack_phase() == 0: _intent(f, p - Vector2(0, 34))
 	elif show_intent and f.steady():
-		var c := p - Vector2(0, 34)
-		draw_circle(c, 15, DARK)
-		draw_rect(Rect2(c - Vector2(7, 7), Vector2(14, 14)), FighterView.INTENT.blue)
+		Sign.paint(self, "blue", p - Vector2(0, 34))
 
 
 func _ally(f: Fighter) -> void:
@@ -162,16 +162,20 @@ func _team_list() -> void:
 
 ## Shape and colour both carry the meaning. The ring closes exactly when the blow lands.
 func _intent(f: Fighter, c: Vector2) -> void:
-	var kind: String = f.attack.intent
-	var color: Color = FighterView.INTENT[kind]
-	var left := 1.0 - f.state_time / f.windup()
-	draw_circle(c, 19, DARK)
-	draw_arc(c, 19 + left * 26.0, 0, TAU, 40, Color(color, 0.9), 3.0)
-	match kind:
-		"white": draw_circle(c, 9, color)
-		"yellow": draw_colored_polygon(PackedVector2Array([c + Vector2(0, -12), c + Vector2(11, 8), c + Vector2(-11, 8)]), color)
-		"red":
-			draw_line(c + Vector2(-9, -9), c + Vector2(9, 9), color, 6.0)
-			draw_line(c + Vector2(9, -9), c + Vector2(-9, 9), color, 6.0)
-		"blue": draw_rect(Rect2(c - Vector2(9, 9), Vector2(18, 18)), color)
-		"purple": draw_colored_polygon(PackedVector2Array([c + Vector2(0, -12), c + Vector2(12, 0), c + Vector2(0, 12), c + Vector2(-12, 0)]), color)
+	Sign.paint(self, f.attack.intent, c, 1.0 - f.state_time / f.windup())
+
+
+## Tutorial: what to do now, how far along, and what went wrong.
+func _lesson() -> void:
+	var l := lesson.lesson()
+	var box := Rect2(18, 18, 610, 172)   # to the side, so it never covers the signs above him
+	draw_rect(box, DARK)
+	draw_rect(box, Color("7a5426"), false, 2.0)
+	Sign.paint(self, l.sign, box.position + Vector2(62, 74), 0.35, 0.95)
+	var at := box.position + Vector2(126, 32)
+	_text(l.title, at, 22, GOLD)
+	var good := Color("a9d6a0")
+	draw_multiline_string(_font, at + Vector2(0, 28), "Well done!" if lesson.done else String(l.task), HORIZONTAL_ALIGNMENT_LEFT, 470, 19, 2, good if lesson.done else PARCHMENT)
+	draw_multiline_string(_font, at + Vector2(0, 82), lesson.note, HORIZONTAL_ALIGNMENT_LEFT, 470, 17, 2, Color("ff9a7a"))
+	for i in int(l.goal): draw_circle(box.position + Vector2(62 + (i - (int(l.goal) - 1) * 0.5) * 22, 134), 7, good if i < lesson.progress else Color("4a3a28"))
+	_text("T: skip this lesson     Esc: menu" + ("     Abilities are off for now" if l.has("attack") else ""), at + Vector2(0, 130), 14, Color("b8a88c"))

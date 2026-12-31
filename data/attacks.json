@@ -43,6 +43,7 @@
   "tiro_backslash": {"anims": ["slash_lr", "slash_lr_low"], "windup": 0.46, "active": 0.1, "recovery": 0.52, "damage": 13, "posture": 14, "stamina": 14, "step": 1.0, "track": 4},
   "tiro_thrust": {"anims": ["thrust", "thrust_low"], "windup": 0.56, "active": 0.12, "recovery": 0.75, "damage": 17, "posture": 16, "stamina": 16, "step": 1.7, "track": 4},
   "tiro_overhead": {"anims": ["overhead", "overhead_twist"], "windup": 0.72, "active": 0.1, "recovery": 1.0, "damage": 24, "posture": 38, "stamina": 24, "step": 1.1, "track": 3, "intent": "yellow", "heavy": true, "armor": true},
+  "tiro_rush": {"anims": ["thrust"], "windup": 0.75, "active": 0.4, "recovery": 1.0, "damage": 16, "posture": 30, "stamina": 10, "step": 5.0, "track": 3, "intent": "red", "heavy": true, "knockdown": true, "armor": true, "dash": true},
   "quick_dart": {"anims": ["thrust", "thrust_low"], "windup": 0.48, "active": 0.14, "recovery": 0.46, "damage": 11, "posture": 10, "stamina": 9, "step": 2.4, "track": 5},
   "quick_cut": {"anims": ["slash_lr", "slash_lr_low", "slash_lr_high"], "windup": 0.45, "active": 0.08, "recovery": 0.28, "damage": 9, "posture": 9, "stamina": 8, "step": 0.9, "track": 5},
   "quick_cut_back": {"anims": ["slash_rl", "slash_rl_low", "slash_rl_high"], "windup": 0.45, "active": 0.08, "recovery": 0.32, "damage": 9, "posture": 9, "stamina": 8, "step": 0.9, "track": 5},

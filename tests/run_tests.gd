@@ -67,6 +67,7 @@ func _run() -> void:
 		test_boons()
 		test_zones()
 		test_new_moves()
+		test_tutorial()
 		test_limits()
 		test_network_state()
 		test_ragdoll()
@@ -378,6 +379,38 @@ func test_new_moves() -> void:
 	for n in 60: floor_it.step(DT, {1: inp("a1" if n == 0 else "")})
 	for e in floor_it.events: if e.type == "hit": hits += 1
 	check(hits >= 3 and floor_it.by_id(2).state == Fighter.State.DOWN, "pounce pins and stabs (%d hits)" % hits)
+
+
+## A bot must be able to finish every lesson with every weapon, and nobody may die, however long it takes.
+func test_tutorial() -> void:
+	for kind: String in DB.STYLES:
+		var slowest := 0.0
+		var which := ""
+		for tries in 8:   # several playing habits: nobody may get stuck
+			var sim := CombatSim.new()
+			var me := sim.add(kind, 1, Vector2(0, 2), 0.0)
+			var t := Tutorial.new(me, sim.add("tiro", 2, Vector2(0, -2), PI))
+			var bot := PlayerBot.new(me, 0.8, tries)
+			while not t.finished():
+				var time := 0.0
+				while not t.ready_for_next() and time < 60.0:
+					var inputs := {1: bot.think(DT, sim), 2: t.think(DT)}
+					sim.step(DT, inputs)
+					t.watch(sim.take_events())
+					time += DT
+				check(t.done, "%s can finish '%s' (try %d)" % [kind, t.lesson().title, tries])
+				if time > slowest: which = t.lesson().title
+				slowest = maxf(slowest, time)
+				t.begin(t.at + 1)
+		print("tutorial %s: slowest lesson %.0f s (%s)" % [kind, slowest, which])
+	var idle := CombatSim.new()
+	var still := idle.add("dual", 1, Vector2(0, 2), 0.0)
+	var red := Tutorial.new(still, idle.add("tiro", 2, Vector2(0, -2), PI))
+	red.begin(4)
+	for n in 60 * 60:
+		idle.step(DT, {2: red.think(DT)})
+		red.watch(idle.take_events())
+	check(still.alive() and not red.done and red.note != "", "standing still never passes or kills, and says why")
 
 
 func test_boons() -> void:
