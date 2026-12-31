@@ -39,6 +39,7 @@ func _run() -> void:
 	root.add_child(game)
 	await ticks(3)
 	check(game.menu.visible and not game.running, "starts on the menu")
+	game.session.my_style = "player"
 	game.menu.fight_chosen.emit(0)
 	game.brains.clear()   # enemy stands still
 	await ticks(3)
@@ -67,12 +68,14 @@ func _run() -> void:
 	check(me.state == Fighter.State.BLOCK, "right click blocks")
 	mouse(MOUSE_BUTTON_RIGHT, false)
 	await ticks(60)
-	for row: Array in [[KEY_Q, "shield_bash"], [KEY_F, "kick"], [KEY_E, "shield_charge"]]:
+	for row: Array in [[KEY_Q, "shield_bash"], [KEY_F, "spartan_kick"], [KEY_E, "shield_charge"], [KEY_R, "ult_sword"]]:
+		me.ult = 100.0
+		me.stamina = 100.0
 		key(row[0], true)
 		await ticks(3)
 		key(row[0], false)
 		check(me.attack_id == row[1], row[1] + " key works")
-		await ticks(120)
+		await ticks(120 if row[0] != KEY_R else 260)
 	key(KEY_SPACE, true)
 	await ticks(3)
 	key(KEY_SPACE, false)

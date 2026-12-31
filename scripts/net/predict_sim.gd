@@ -5,13 +5,15 @@ extends CombatSim
 var others: Array[Fighter] = []
 
 
+func crowd() -> Array[Fighter]: return others
+func throw_net(_f: Fighter) -> void: pass
 func sweep(_f: Fighter, _t0: float, _t1: float) -> void: pass
 func emit(_type: String, _who: Fighter, _from: Fighter = null, _extra := {}) -> void: pass
 
 
 func advance(me: Fighter, dt: float, input: FighterInput) -> void:
 	me.step(dt, input, self)
-	if not me.alive(): return
+	if not me.alive() or me.passing(): return
 	for o in others:
 		if o == me or not o.alive(): continue
 		var d := me.pos - o.pos

@@ -3,6 +3,8 @@ extends Node3D
 ## Automated run: godot --path . -- --demo=<fight index> [--shots=<folder>] [--host=<players> --codefile=<path> | --join=<code>]
 
 const SNAP_EVERY := 2   ## physics ticks between snapshots
+const LOAD_LIMIT := 20.0   ## seconds to wait for a connected player who never finishes loading
+const COUNTDOWN := 2.4
 const START_X := [0.0, -1.8, 1.8, 3.6]
 
 var sim: CombatSim
@@ -12,6 +14,9 @@ var views: Dictionary = {}
 var fight_index := 0
 var running := false     ## the fight is advancing
 var ending := -1.0
+var loading := false     ## built, waiting for everyone to be ready
+var _load_time := 0.0
+var _count := 0.0        ## countdown before the first move
 var stats := {}
 var arena := Arena.new()
 var camera := Camera3D.new()
@@ -33,6 +38,8 @@ var _stamp := 0
 var _demo := -1
 var _demo_players := 1
 var _demo_drop := -1.0
+var _demo_next := -1       ## test: go straight on to this fight afterwards
+var _demo_load_lag := 0.0   ## test: pretend this computer loads slowly
 var _shots := ""
 var _shot_at := 1.0
 var _fall_at := 0.0
@@ -49,6 +56,8 @@ func _ready() -> void:
 	hud.camera = camera
 	layer.add_child(hud)
 	menu.player_name = session.my_name
+	menu.style = session.my_style
+	menu.style_chosen.connect(session.set_style)
 	layer.add_child(menu)
 	menu.fight_chosen.connect(start)
 	menu.resumed.connect(_resume)
@@ -67,7 +76,7 @@ func _ready() -> void:
 		if id == "intent": hud.show_intent = on
 		if id == "slowmo": slowmo.enabled = on)
 	session.lobby_changed.connect(func() -> void:
-		if not running and ending < 0.0: _show_lobby())
+		if not running and not loading and _count <= 0.0 and ending < 0.0: _show_lobby())
 	session.sent_to_lobby.connect(_show_lobby)
 	session.ended.connect(func(reason: String) -> void:
 		_stop_fight()
@@ -75,9 +84,10 @@ func _ready() -> void:
 	session.fight_started.connect(_join_fight)
 	session.snapshot.connect(func(stamp: int, time: float, fighters: Array, ack: int, own: Array, events: Array) -> void:
 		if client and stamp == _stamp: client.receive(time, fighters, ack, own, events))
+	session.go.connect(_on_go)
 	session.rejoined.connect(func(peer: int) -> void:
-		if running: session.relay.send(peer, ["start", fight_index, _roster_now, session.players[peer].fighter, _stamp]))
-	_build(roster(0, ["You"]), 1)
+		if running or loading or _count > 0.0: session.relay.send(peer, ["start", fight_index, _roster_now, session.players[peer].fighter, _stamp]))
+	_build(roster(0, ["You"], [session.my_style]), 1)
 	menu.title()
 	_read_arguments()
 
@@ -89,6 +99,10 @@ func _show_lobby() -> void:
 
 func _stop_fight() -> void:
 	running = false
+	loading = false
+	_count = 0.0
+	hud.big = ""
+	hud.note = ""
 	ending = -1.0
 	client = null
 	slowmo.reset()
@@ -101,11 +115,11 @@ func _leave() -> void:
 
 
 ## Everyone in a fight, as plain data that can be sent to other players.
-static func roster(index: int, names: Array) -> Array:
+static func roster(index: int, names: Array, styles: Array) -> Array:
 	var fight: Dictionary = DB.fights()[index]
 	var out: Array = []
 	for i in names.size():
-		out.append({"kind": "player", "team": 1, "pos": Vector2(START_X[i], 5.0 + absf(START_X[i]) * 0.2), "yaw": 0.0,
+		out.append({"kind": styles[i], "team": 1, "pos": Vector2(START_X[i], 5.0 + absf(START_X[i]) * 0.2), "yaw": 0.0,
 			"name": names[i], "cloth": Session.CLOTHS[i], "health": 1.0})
 	var foes: Array = fight.enemies + fight.extra.slice(0, names.size() - 1)
 	var health := 1.0 + float(fight.get("health_per_player", 0.0)) * (names.size() - 1)
@@ -159,8 +173,11 @@ func start(index: int) -> void:
 	fight_index = index
 	var names: Array = [session.my_name if session.online() else "You"]
 	var peers: Array = session.gather() if session.hosting() else []
-	for peer: int in peers: names.append(session.players[peer].name)
-	_build(roster(index, names), 1)
+	var styles: Array = [session.my_style]
+	for peer: int in peers:
+		names.append(session.players[peer].name)
+		styles.append(session.players[peer].style)
+	_build(roster(index, names, styles), 1)
 	_peer_fighter.clear()
 	for i in peers.size():
 		_peer_fighter[peers[i]] = i + 2
@@ -184,10 +201,50 @@ func _join_fight(index: int, people: Array, my_id: int, stamp: int) -> void:
 	_begin()
 
 
+## Solo fights start at once. Online, nobody moves until everyone has loaded.
 func _begin() -> void:
-	running = true
 	menu.hide()
+	running = not session.online()
+	loading = session.online()
+	_load_time = 0.0
+	_count = 0.0
+	hud.note = "Waiting for everyone to load..." if loading else ""
+	if client: _report_when_loaded(_stamp)
 	if _demo >= 0: bot = PlayerBot.new(me, 0.85, 4 + me.id)
+
+
+## Loaded means the arena and fighters have really been drawn a few times, not just created.
+func _report_when_loaded(stamp: int) -> void:
+	if _demo_load_lag > 0.0: await get_tree().create_timer(_demo_load_lag).timeout
+	for i in 6: await get_tree().process_frame
+	if client and stamp == _stamp: session.report_ready(stamp)
+
+
+func _host_wait(delta: float) -> void:
+	_load_time += delta
+	var late := session.still_loading()
+	hud.note = "Waiting for " + ", ".join(late) + "..." if not late.is_empty() else ""
+	if _load_time < 0.15 or (not late.is_empty() and _load_time < LOAD_LIMIT): return
+	session.send_go(COUNTDOWN)
+	_on_go(_stamp, COUNTDOWN)
+
+
+func _on_go(stamp: int, count: float) -> void:
+	if not loading or stamp != _stamp: return
+	loading = false
+	hud.note = ""
+	_count = count
+	if count <= 0.0: running = true
+
+
+func _countdown(delta: float) -> void:
+	_count -= delta
+	hud.big = str(ceili(_count / COUNTDOWN * 3.0)) if _count > 0.0 else ""
+	if _count <= 0.0:
+		running = true
+		if _demo >= 0: print("fight starts at %d" % (Time.get_unix_time_from_system() * 1000.0))
+		arena.excite(0.6)
+		hud.say("FIGHT!", Vector2(0, 0), Hud.GOLD, 60)
 
 
 func _resume() -> void:
@@ -218,10 +275,13 @@ func _my_input(delta: float) -> FighterInput:
 
 
 func _physics_process(delta: float) -> void:
+	if loading and session.hosting(): _host_wait(delta)
+	elif _count > 0.0: _countdown(delta)
 	if not running: return
+	if session.hosting(): _admit_returning()
 	if client: _follow_host(delta)
 	else: _run_fight(delta)
-	hud.note = "You have fallen. Your companions fight on." if not me.alive() and ending < 0.0 and sim.winner() == 0 else ""
+	if running: hud.note = "You have fallen. Your companions fight on." if not me.alive() and ending < 0.0 and sim.winner() == 0 else ""
 	if ending < 0.0 and sim.winner() != 0:
 		ending = 0.0
 		arena.excite(1.0)
@@ -234,6 +294,15 @@ func _physics_process(delta: float) -> void:
 			slowmo.reset()
 			menu.result(sim.winner() == me.team, fight_index, "Damage dealt %d     Damage taken %d     Perfect parries %d     Perfect dodges %d" % [
 				stats.dealt, stats.taken, stats.parries, stats.dodges], session.role)
+
+
+## Someone who reconnected mid-fight joins as soon as they have loaded, without a countdown.
+func _admit_returning() -> void:
+	for peer: int in session.players:
+		var p: Dictionary = session.players[peer]
+		if p.online and p.ready and p.get("admitted", 0) != _stamp:
+			p.admitted = _stamp
+			session.relay.send(peer, ["go", _stamp, 0.0])
 
 
 func _run_fight(delta: float) -> void:
@@ -257,7 +326,7 @@ func _run_fight(delta: float) -> void:
 	var everyone: Array = sim.fighters.map(func(f: Fighter) -> Array: return f.values())
 	for peer: int in session.players:
 		var p: Dictionary = session.players[peer]
-		if p.online and int(p.fighter) != 0:
+		if p.online and p.ready and int(p.fighter) != 0:
 			session.send_snapshot(peer, _stamp, sim.time, everyone, sim.by_id(p.fighter).values(true), _outbox)
 	_outbox.clear()
 
@@ -321,6 +390,19 @@ func _show(e: Dictionary) -> void:
 				_cinematic(who, 0.16, 0.42, 0.3)
 			hud.say("PERFECT DODGE", who.pos, Color("bfe3ff"), 30)
 			arena.excite(0.3)
+		"braced":
+			if not mine: hud.say("BRACED", who.pos, FighterView.INTENT.blue, 22)
+		"snared":
+			hud.say("SNARED", who.pos, FighterView.INTENT.purple, 28)
+			arena.excite(0.3)
+		"net": _fly_net(e)
+		"ult":
+			hud.say(String(who.def.ult_name).to_upper(), who.pos, Color("ff9a2e"), 40)
+			arena.excite(0.8)
+			if mine: _cinematic(who, 0.25, 0.3, 0.2, not session.online())
+		"slam":
+			Fx.ring(self, who.pos, e.size, Color("c9a26b"))
+			_shake = maxf(_shake, 0.28)
 		"dodge": Fx.burst(self, Vector3(who.pos.x, 0.1, who.pos.y), Vector3.UP, 12, 0.06, Color("c9a26b"), 2.0, 0.5)
 		"broken":
 			_shake = maxf(_shake, 0.2)
@@ -334,6 +416,31 @@ func _show(e: Dictionary) -> void:
 			elif by_me: _cinematic(who, 0.2, 0.3, 0.25, not session.online())
 			arena.excite(0.7)
 			if menu.settings.blood: arena.stain(who.pos, 0.55)
+
+
+func _fly_net(e: Dictionary) -> void:
+	var view: FighterView = views[e.who]
+	var net := Fx.net_mesh(0.5, 0.35)
+	add_child(net)
+	net.position = Vector3(e.pos.x, 1.3, e.pos.y)
+	var to: Vector2 = e.pos + e.dir * e.range
+	var time: float = e.range / CombatSim.NET_SPEED
+	for f in sim.fighters:   # stop at the first body in its way
+		if f.team == view.fighter.team or not f.alive(): continue
+		var along: float = (f.pos - e.pos).dot(e.dir)
+		if along > 0.0 and along < e.pos.distance_to(to) and absf((f.pos - e.pos).cross(e.dir)) < f.body() + 0.45:
+			to = e.pos + e.dir * along
+			time = along / CombatSim.NET_SPEED
+	var t := create_tween().set_parallel()
+	t.tween_property(net, "position", Vector3(to.x, 0.9, to.y), time)
+	t.tween_property(net, "rotation:y", 9.0, time)
+	t.tween_property(net, "scale", Vector3.ONE * 1.9, time)
+	t.chain().tween_callback(net.queue_free)
+	if view.rig.net_bundle:
+		view.rig.net_bundle.hide()
+		var back := view.create_tween()   # ends with the view, so a new fight cannot trip over it
+		back.tween_interval(DB.attack("net_throw").cooldown)
+		back.tween_callback(view.rig.net_bundle.show)
 
 
 func _cinematic(on: Fighter, scale: float, hold: float, ease_out: float, force := false) -> void:
@@ -381,6 +488,9 @@ func _read_arguments() -> void:
 		if arg.begins_with("--drop="): _demo_drop = float(value)
 		if arg.begins_with("--codefile="): code_file = value
 		if arg.begins_with("--join="): join = value
+		if arg.begins_with("--style=") and value in DB.STYLES: session.my_style = value
+		if arg.begins_with("--next="): _demo_next = int(value)
+		if arg.begins_with("--loadlag="): _demo_load_lag = float(value)
 		if arg.begins_with("--host="):
 			hosting = true
 			_demo_players = int(value)
@@ -420,7 +530,14 @@ func _demo_step() -> void:
 		await get_tree().create_timer(0.5).timeout
 		session.join(code)
 		print("reconnecting")
-	if not running and ending > 2.4:
+	if not running and ending > 2.4 and _demo_next >= 0:
+		var next := _demo_next
+		_demo_next = -1
+		ending = -1.0
+		if client: return
+		await get_tree().create_timer(1.0).timeout
+		start(next)
+	elif not running and ending > 2.4:
 		_demo = -1
 		if _shots != "": await _capture("result")
 		print("demo finished: won=%s alive=%s time=%.1f dealt=%d taken=%d parries=%d dodges=%d fighters=%d" % [

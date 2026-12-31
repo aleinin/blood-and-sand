@@ -4,10 +4,10 @@ extends RefCounted
 
 const KEYS := {
 	"move_up": KEY_W, "move_down": KEY_S, "move_left": KEY_A, "move_right": KEY_D, "sprint": KEY_SHIFT,
-	"dodge": KEY_SPACE, "secondary": KEY_Q, "special": KEY_E, "kick": KEY_F,
+	"dodge": KEY_SPACE, "a1": KEY_Q, "a2": KEY_E, "a3": KEY_F, "ult": KEY_R,
 }
 const BUTTONS := {"attack": MOUSE_BUTTON_LEFT, "block": MOUSE_BUTTON_RIGHT, "lock": MOUSE_BUTTON_MIDDLE}
-const ACTIONS := ["dodge", "secondary", "special", "kick"]
+const ACTIONS := ["dodge", "a1", "a2", "a3", "ult"]
 
 var locked: Fighter
 var _want := ""

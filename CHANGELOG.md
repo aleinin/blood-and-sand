@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+Designer feedback, round 2.
+- New weapons: dual swords, and trident and net. Pick one on the title screen or in the lobby.
+- Three abilities and an ultimate per weapon. Perfect parries and dodges charge the ultimate.
+- Hits land where the drawn blade is, against a tighter body.
+- Every hit staggers. After a few in a row the target braces and takes a turn.
+- Attacks commit and step forward; feet plant on the ground instead of sliding.
+- Several versions of each swing, plus stances and idle actions per weapon and enemy.
+- Online fights wait until every player has loaded, then count down.
+
 ## 0.3.0
 - Online co-op for up to 4 players with join codes, reconnection and spectating after death.
 - Fights scale with the number of players.

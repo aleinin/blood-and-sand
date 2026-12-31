@@ -32,3 +32,33 @@ static func burst(parent: Node3D, at: Vector3, dir: Vector3, count: int, size: f
 	parent.add_child(p)
 	p.emitting = true
 	p.finished.connect(p.queue_free)
+
+
+## A net drawn as a grid of ropes on a stretched ball.
+static func net_mesh(radius: float, height: float) -> MeshInstance3D:
+	var ball := SphereMesh.new()
+	ball.radius = radius
+	ball.height = height
+	var shader := Shader.new()
+	shader.code = """shader_type spatial;
+render_mode cull_disabled;
+void fragment(){
+	vec2 g = fract(vec2(UV.x * 18.0 + UV.y * 7.0, UV.y * 11.0 - UV.x * 4.0));
+	if (g.x > 0.14 && g.y > 0.14) discard;
+	ALBEDO = vec3(0.55, 0.45, 0.27);
+	ROUGHNESS = 1.0;
+}"""
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	var inst := MeshInstance3D.new()
+	inst.mesh = ball
+	inst.material_override = m
+	return inst
+
+
+## An expanding ring of dust for ground slams.
+static func ring(parent: Node3D, at: Vector2, size: float, color: Color) -> void:
+	for i in 26:
+		var a := TAU * i / 26.0
+		var d := Vector3(sin(a), 0.12, cos(a))
+		burst(parent, Vector3(at.x, 0.1, at.y) + d * size * 0.25, d, 3, 0.09, color, size * 2.6, 0.5, -3.0)

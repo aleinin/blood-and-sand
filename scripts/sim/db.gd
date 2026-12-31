@@ -2,11 +2,12 @@ class_name DB
 extends RefCounted
 ## Loads game content from data/*.json. Add content there, not in combat code.
 
+const STYLES := ["player", "dual", "net"]   ## playable weapon styles, by fighter id
 const ATTACK_DEFAULTS := {
-	"anim": "slash_rl", "windup": 0.5, "active": 0.1, "recovery": 0.5, "damage": 10.0, "posture": 10.0,
-	"stamina": 10.0, "reach": 1.8, "from": 0.0, "to": 0.0, "width": 3.0, "lunge": 0.0, "track": 4.0,
-	"next": "", "intent": "white", "chargeable": false, "cancel": false, "heavy": false, "armor": false,
-	"guard_break": false, "knockdown": false, "all_arc": false, "cooldown": 0.0,
+	"anims": ["slash_rl"], "limb": "r", "windup": 0.5, "active": 0.1, "recovery": 0.5, "damage": 10.0, "posture": 10.0,
+	"stamina": 10.0, "step": 0.0, "dash": false, "track": 4.0, "next": "", "auto": "", "intent": "white",
+	"chargeable": false, "cancel": false, "heavy": false, "armor": false, "guard_break": false, "knockdown": false,
+	"evade": false, "ult": false, "cooldown": 0.0, "area": 0.0, "projectile": 0.0, "snare": 0.0, "pull": 0.0, "knock": 0.0, "stagger": 0.0,
 }
 
 static var _attacks: Dictionary = {}

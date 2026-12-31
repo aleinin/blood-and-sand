@@ -12,6 +12,7 @@ var camera: Camera3D
 var locked: Fighter
 var show_intent := true
 var note := ""
+var big := ""
 var _words: Array = []
 var _lag: Dictionary = {}
 var _hurt := 0.0
@@ -49,6 +50,7 @@ func _draw() -> void:
 			draw_rect(Rect2(Vector2.ONE * i * 9.0, size - Vector2.ONE * i * 18.0), Color(0.6, 0.04, 0.02, _hurt * 0.3), false, 18.0)
 	_player_panel()
 	_team_list()
+	if big != "": _text(big, size * Vector2(0.5, 0.36), 96, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	if note != "": _text(note, Vector2(size.x * 0.5, 120), 26, PARCHMENT, HORIZONTAL_ALIGNMENT_CENTER)
 	for f in sim.fighters:
 		if f != me and f.alive(): _enemy(f)
@@ -82,16 +84,32 @@ func _player_panel() -> void:
 	_bar(Rect2(o + Vector2(0, 44), Vector2(360, 13)), me.stamina / me.max_stamina(), Color("6d9440") if not me.exhausted else Color("7d5a35"))
 	_text("POSTURE (breaks when full)", o + Vector2(0, 75), 13, PARCHMENT)
 	_bar(Rect2(o + Vector2(0, 81), Vector2(360, 9)), me.posture / me.max_posture(), GOLD)
-	var cd: float = me.cooldowns.get("shield_charge", 0.0)
-	var c := Vector2(456, size.y - 74)
-	draw_circle(c, 32, DARK)
-	draw_arc(c, 30, -PI / 2, -PI / 2 + TAU * (1.0 - cd / DB.attack("shield_charge").cooldown), 40, GOLD if cd <= 0.0 else Color("6d5a3c"), 4.0)
-	_text("E" if cd <= 0.0 else str(ceili(cd)), c + Vector2(0, 9), 26, PARCHMENT, HORIZONTAL_ALIGNMENT_CENTER)
-	_text("Shield charge", c + Vector2(0, 52), 13, PARCHMENT, HORIZONTAL_ALIGNMENT_CENTER)
-	if me.counter > 0.0: _text("COUNTER READY", Vector2(size.x * 0.5, size.y - 60), 24, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
+	for i in me.def.abilities.size():
+		var a: Dictionary = me.def.abilities[i]
+		_ability(Vector2(464 + i * 96, size.y - 78), 30.0, "QEF"[i], a.name, me.cooldowns.get(a.attack, 0.0), DB.attack(a.attack).cooldown)
+	_ult(Vector2(770, size.y - 84))
+	if me.counter > 0.0: _text("COUNTER READY", Vector2(size.x * 0.5 + 180, size.y - 60), 24, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	if me.state == Fighter.State.CHARGE:
 		var full := me.state_time >= Fighter.CHARGE_FULL
 		_bar(Rect2(size.x * 0.5 - 90, size.y - 100, 180, 9), me.state_time / Fighter.CHARGE_FULL, GOLD if full else PARCHMENT)
+
+
+func _ability(c: Vector2, r: float, key: String, title: String, left: float, total: float) -> void:
+	draw_circle(c, r + 2.0, DARK)
+	draw_arc(c, r, -PI / 2, -PI / 2 + TAU * (1.0 - left / total), 40, GOLD if left <= 0.0 else Color("6d5a3c"), 4.0)
+	_text(key if left <= 0.0 else str(ceili(left)), c + Vector2(0, 9), 25, PARCHMENT if left <= 0.0 else Color("8a7a62"), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(title, c + Vector2(0, r + 20), 13, PARCHMENT, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _ult(c: Vector2) -> void:
+	var part := me.ult / Fighter.ULT_MAX
+	var full := part >= 1.0
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.008)
+	draw_circle(c, 42, DARK)
+	if full: draw_circle(c, 40, Color(0.85, 0.4, 0.08, 0.35 + 0.35 * pulse))
+	draw_arc(c, 39, -PI / 2, -PI / 2 + TAU * part, 48, Color("ff9a2e") if full else Color("b5651d"), 6.0)
+	_text("R" if full else "%d%%" % (part * 100.0), c + Vector2(0, 11), 34 if full else 20, PARCHMENT, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(me.def.ult_name, c + Vector2(0, 62), 14, Color("ffb45e") if full else PARCHMENT, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _enemy(f: Fighter) -> void:
@@ -115,6 +133,10 @@ func _enemy(f: Fighter) -> void:
 	if f.state == Fighter.State.BROKEN:
 		_text("BROKEN: STRIKE!", p - Vector2(0, 14), 20, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	elif show_intent and f.attack_phase() == 0: _intent(f, p - Vector2(0, 34))
+	elif show_intent and f.steady():
+		var c := p - Vector2(0, 34)
+		draw_circle(c, 15, DARK)
+		draw_rect(Rect2(c - Vector2(7, 7), Vector2(14, 14)), FighterView.INTENT.blue)
 
 
 func _ally(f: Fighter) -> void:

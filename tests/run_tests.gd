@@ -13,9 +13,9 @@ func check(ok: bool, label: String) -> void:
 		print("FAIL: ", label)
 
 
-func duel(enemy := "tiro", gap := 1.5) -> CombatSim:
+func duel(enemy := "tiro", gap := 1.5, hero := "player") -> CombatSim:
 	var sim := CombatSim.new()
-	sim.add("player", 1, Vector2(0, gap), 0.0)
+	sim.add(hero, 1, Vector2(0, gap), 0.0)
 	sim.add(enemy, 2, Vector2.ZERO, PI)
 	return sim
 
@@ -49,21 +49,28 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	var style := "player"
 	var only := ""   # --only=rules or --only=<fight id>, so parts can run side by side
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--only="): only = arg.get_slice("=", 1)
+		if arg.begins_with("--style="): style = arg.get_slice("=", 1)
 	if only in ["", "rules"]:
 		test_data()
 		test_patterns()
 		test_defence()
 		test_offence()
+		test_blades()
+		test_commitment()
+		test_turns()
+		test_styles()
+		test_ready()
 		test_limits()
 		test_network_state()
 		test_ragdoll()
 		test_lag()
 		test_bad_input()
 	if only in ["", "coop"]: test_coop()
-	if not only in ["rules", "coop"]: test_balance(only)
+	if not only in ["rules", "coop"]: test_balance(only, style)
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -126,8 +133,153 @@ func test_offence() -> void:
 		charge.step(DT, {1: i})
 	check(charge.by_id(1).attack_id == "gladius_charged" and charge.by_id(2).health <= DB.fighter("tiro").health - 44.0, "held attack charges")
 	var feint := duel()
-	for n in 40: feint.step(DT, {1: inp("light" if n == 0 else "", n in [4, 5, 6])})
+	for n in 40: feint.step(DT, {1: inp("light" if n == 0 else "", n in [1, 2, 3])})
 	check(feint.by_id(2).health == DB.fighter("tiro").health, "early windup cancels into block")
+
+
+## The drawn weapon and the hit test must be the same thing, for every version of every move.
+func test_blades() -> void:
+	for kind: String in DB.STYLES + ["tiro", "quick", "bull"]:
+		var d := DB.fighter(kind)
+		var ids: Array = d.moves.values() if d.has("moves") else []
+		if d.has("ai"):
+			for p: Array in d.ai.cycle + d.ai.get("enraged_cycle", []) + d.ai.reactions.values(): ids.append_array(p)
+		var rig := Rig.new()
+		root.add_child(rig)
+		rig.build(d.look)
+		var worst := 0.0
+		for id: String in ids:
+			var a := DB.attack(id)
+			check(a.projectile > 0.0 or Blade.reach(d.look, a) > 0.45, "%s %s can hit straight ahead" % [kind, id])
+			if not a.limb in ["r", "l"] or a.projectile > 0.0: continue
+			for anim: String in a.anims:
+				if anim in Poses.SPINS: continue
+				for k: int in [0, 8, 24, 48]:
+					rig.set_pose(Poses.swing(anim, k / 48.0, d.look.stance), 10.0, 1.0, true, DT)
+					var tip: Vector3 = rig.blades[a.limb][1].global_position
+					var lines: Array = Blade.bake(d.look, a, anim)[k]
+					if tip.y < 1.75 * d.look.height and not lines.is_empty():
+						worst = maxf(worst, Vector2(tip.x, tip.z).distance_to(lines[0][1]))
+		check(worst < 0.03, "%s: drawn blade matches the hit test (%.3f m apart)" % [kind, worst])
+		rig.free()
+		for id: String in ids:
+			var a := DB.attack(id)
+			if a.projectile > 0.0: continue
+			var gaps := ""
+			var far := Fighter.new().setup(kind, 1, 1, Vector2.ZERO, 0.0).range_of(id)
+			for v: int in a.anims.size():
+				var g := 0.86
+				while g < far * 0.93:
+					var sim := CombatSim.new()
+					var f := sim.add(kind, 1, Vector2(0, g), 0.0)
+					var t := sim.add("tiro" if d.has("moves") else "player", 2, Vector2.ZERO, PI)
+					f.attack_serial = v
+					f._start_attack(id, sim)
+					for n in 110:
+						sim.step(DT, {})
+						if t.health < t.max_health(): break
+					if t.health >= t.max_health(): gaps += " %s@%.1f" % [f.anim(), g]
+					g += 0.3
+			check(gaps == "", "%s %s misses:%s" % [kind, id, gaps])
+
+
+func test_commitment() -> void:
+	for kind: String in DB.STYLES:
+		var sim := duel("tiro", 7.0, kind)
+		var p := sim.by_id(1)
+		var side := inp("light")
+		side.move = Vector2(1, 0)
+		sim.step(DT, {1: side})
+		var from := p.pos
+		side = inp()
+		side.move = Vector2(1, 0)
+		while p.state == Fighter.State.ATTACK and p.attack_phase() < 2: sim.step(DT, {1: side})
+		check(absf(p.pos.x - from.x) < 0.12, kind + ": no walking while swinging (%.2f)" % (p.pos.x - from.x))
+		check(from.y - p.pos.y > 0.35, kind + ": swinging steps forward (%.2f)" % (from.y - p.pos.y))
+	var late := duel("tiro", 7.0)
+	for n in 10: late.step(DT, {1: inp("light" if n == 0 else ("dodge" if n > 5 else ""))})
+	check(late.by_id(1).state == Fighter.State.ATTACK, "a swing cannot be called off halfway")
+	var stop := duel("tiro", 7.0)
+	var run := inp()
+	run.move = Vector2(1, 0)
+	for n in 30: stop.step(DT, {1: run})
+	var x := stop.by_id(1).pos.x
+	for n in 30: stop.step(DT, {1: inp()})
+	check(stop.by_id(1).pos.x - x < 0.35, "stopping does not slide (%.2f m)" % (stop.by_id(1).pos.x - x))
+
+
+## Hits interrupt, then the enemy braces and gets a turn. The same protects players.
+func test_turns() -> void:
+	for kind: String in ["tiro", "quick", "bull"]:
+		var sim := duel(kind)
+		sim.step(DT, {1: inp("light")})
+		var flinched := false
+		for n in 25:
+			sim.step(DT, {})
+			flinched = flinched or sim.by_id(2).state == Fighter.State.STAGGER
+		check(flinched, kind + " staggers from a light hit")
+		var spam := duel(kind)
+		var brain := Brain.new(spam.by_id(2), 3)
+		var swings := 0
+		for n in 480:
+			spam.by_id(1).stamina = 100.0
+			spam.by_id(1).health = 100.0
+			spam.by_id(2).health = 200.0
+			spam.by_id(2).posture = 0.0
+			spam.step(DT, {1: inp("light"), 2: brain.think(DT, spam)})
+		for e in spam.events:
+			if e.type == "attack" and e.who == 2: swings += 1
+		check("braced" in types(spam), kind + " braces against mashing")
+		check(swings >= 3, kind + " gets turns against mashing (%d)" % swings)
+
+
+func test_styles() -> void:
+	for kind: String in DB.STYLES:
+		var d := DB.fighter(kind)
+		check(d.abilities.size() == 3 and DB.attack(d.moves.ult).ult, kind + " has three abilities and an ultimate")
+		for want: String in ["a1", "a2", "a3", "ult"]:
+			var sim := duel("bull", 1.6, kind)
+			var p := sim.by_id(1)
+			p.ult = 100.0
+			for n in 260: sim.step(DT, {1: inp(want if n == 0 else "")})
+			var hits := types(sim).count("hit")
+			check(hits > 0, "%s %s lands" % [kind, want])
+			if want == "ult":
+				check(p.ult == 0.0, kind + " ultimate empties the meter")
+				check(hits >= 3, "%s ultimate lands its sequence (%d)" % [kind, hits])
+			else:
+				p.stamina = 100.0
+				check(p.cooldowns.get(d.moves[want], 0.0) >= 0.0 and DB.attack(d.moves[want]).cooldown > 0.0, want + " has a cooldown")
+		var empty := duel("tiro", 1.5, kind)
+		empty.step(DT, {1: inp("ult")})
+		check(empty.by_id(1).state == Fighter.State.MOVE, kind + " ultimate needs a full meter")
+	var net := duel("tiro", 4.5, "net")
+	for n in 60: net.step(DT, {1: inp("a1" if n == 0 else "")})
+	check(net.by_id(2).state == Fighter.State.SNARED, "net tangles at range")
+	var pull := duel("tiro", 1.9, "net")
+	for n in 45: pull.step(DT, {1: inp("a2" if n == 0 else "")})
+	check(pull.by_id(2).pos.y > 0.0, "harpoon drags the enemy closer")
+	var parry := exchange("tiro_slash", func(l: float) -> FighterInput: return inp("", l < 0.08))
+	var mash := duel()
+	for n in 60: mash.step(DT, {1: inp("light")})
+	check(parry.by_id(1).ult > mash.by_id(1).ult * 3.0, "one perfect parry charges far more than mashing")
+
+
+## Nobody starts until every connected player has reported in.
+func test_ready() -> void:
+	var s := Session.new()
+	s.role = Session.Role.HOST
+	s.stamp_now = 5
+	for peer: int in [2, 3]:
+		s.players[peer] = {"name": "P%d" % peer, "token": "", "online": true, "fighter": peer, "ready": false, "style": "player"}
+	check(s.still_loading().size() == 2, "waits for both players")
+	s._host_receive(2, ["ready", 4])
+	check(s.still_loading().size() == 2, "a report about an earlier fight does not count")
+	s._host_receive(2, ["ready", 5])
+	check(s.still_loading() == ["P3"], "still waits for the slower one")
+	s.players[3].online = false
+	check(s.still_loading().is_empty(), "does not wait for someone who dropped out")
+	s.free()
 
 
 func test_limits() -> void:
@@ -149,10 +301,10 @@ func test_network_state() -> void:
 	var a := duel()
 	for n in 20: a.step(DT, {1: inp("light")})
 	var b := duel()
-	b.by_id(1).apply_snapshot(bytes_to_var(var_to_bytes(a.by_id(1).snapshot())))
-	check(b.by_id(1).snapshot() == a.by_id(1).snapshot(), "snapshot round trip")
-	var i := FighterInput.unpack(bytes_to_var(var_to_bytes(inp("kick", true, 1.5).pack())))
-	check(i.want == "kick" and i.block and i.yaw == 1.5, "input round trip")
+	b.by_id(1).set_values(bytes_to_var(var_to_bytes(a.by_id(1).values(true))))
+	check(b.by_id(1).values(true) == a.by_id(1).values(true), "snapshot round trip")
+	var i := FighterInput.unpack(bytes_to_var(var_to_bytes(inp("a3", true, 1.5).pack())))
+	check(i.want == "a3" and i.block and i.yaw == 1.5, "input round trip")
 
 
 func test_ragdoll() -> void:
@@ -160,7 +312,7 @@ func test_ragdoll() -> void:
 		var rig := Rig.new()
 		root.add_child(rig)
 		rig.build(DB.fighter("bull").look)
-		rig.set_pose(Poses.GUARD, 10.0, 1.0, true, DT)
+		rig.set_pose(Poses.stance("brute"), 10.0, 1.0, true, DT)
 		rig.position = Vector3(0, 0, 11.0)
 		rig.fall(Vector3(randf_range(-1, 1), 0.5, randf_range(-1, 1)).normalized() * 9.0)
 		var sane := true
@@ -222,7 +374,7 @@ func test_coop() -> void:
 			for s in 16:
 				var names: Array = []
 				for k in count: names.append("P%d" % k)
-				var sim: CombatSim = game.make_sim(game.roster(index, names))
+				var sim: CombatSim = game.make_sim(game.roster(index, names, count_styles(count)))
 				var minds := {}
 				for f in sim.fighters: minds[f.id] = PlayerBot.new(f, 0.6, s * 10 + f.id) if f.team == 1 else Brain.new(f, s)
 				while sim.winner() == 0 and sim.time < 240.0:
@@ -237,7 +389,12 @@ func test_coop() -> void:
 			check(wins >= 4, "%s is winnable with %d players" % [DB.fights()[index].id, count])
 
 
-func test_balance(only: String) -> void:
+func count_styles(n: int) -> Array:
+	return range(n).map(func(k: int) -> String: return DB.STYLES[k % 3])
+
+
+func test_balance(only: String, style: String) -> void:
+	print("style: ", style)
 	print("fight         skill  wins  avg s  avg hp left")
 	var rate := {}
 	for fight: Dictionary in DB.fights():
@@ -246,9 +403,9 @@ func test_balance(only: String) -> void:
 			var wins := 0
 			var total := 0.0
 			var hp := 0.0
-			for s in 40:
+			for s in 30:
 				var sim := CombatSim.new()
-				var p := sim.add("player", 1, Vector2(0, 5))
+				var p := sim.add(style, 1, Vector2(0, 5))
 				var brains := {}
 				for k in fight.enemies.size():
 					var e := sim.add(fight.enemies[k], 2, Vector2(k * 3.0 - (fight.enemies.size() - 1) * 1.5, -4), PI)
@@ -264,8 +421,8 @@ func test_balance(only: String) -> void:
 					hp += p.health
 				total += sim.time
 			rate[[fight.id, skill]] = wins
-			print("%-13s %.2f   %2d/40  %5.1f  %5.1f" % [fight.id, skill, wins, total / 40.0, hp / maxf(1, wins)])
+			print("%-13s %.2f   %2d/30  %5.1f  %5.1f" % [fight.id, skill, wins, total / 30.0, hp / maxf(1, wins)])
 		check(rate[[fight.id, 0.95]] >= rate[[fight.id, 0.0]], fight.id + " rewards reading attacks")
 	if not rate.has(["bull", 0.0]): return
-	check(rate[["bull", 0.0]] <= 10, "mashing does not beat the Bull")
-	check(rate[["bull", 0.95]] >= 20, "skilled play beats the Bull")
+	check(rate[["bull", 0.0]] <= 6, "mashing does not beat the Bull")
+	check(rate[["bull", 0.95]] >= 18, "skilled play beats the Bull")

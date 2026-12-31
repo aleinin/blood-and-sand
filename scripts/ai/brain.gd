@@ -19,6 +19,7 @@ var _target_guarding := 0.0
 var _beat := 0
 var _reacted := false
 var _was_enraged := false
+var _answer := false
 
 
 func _init(fighter: Fighter, seed_value := 0) -> void:
@@ -38,11 +39,19 @@ func think(dt: float, sim: CombatSim) -> FighterInput:
 	input.yaw = atan2(-dir.x, -dir.y)
 	_target_guarding = _target_guarding + dt if target.state == Fighter.State.BLOCK else maxf(0.0, _target_guarding - dt * 2.0)
 	timer -= dt
-	if me.state in [Fighter.State.STAGGER, Fighter.State.BROKEN, Fighter.State.DOWN]:
+	if me.state in [Fighter.State.STAGGER, Fighter.State.BROKEN, Fighter.State.DOWN, Fighter.State.SNARED]:
 		_disengage(sim, 0.35)
 		if me.steady() and me.state == Fighter.State.STAGGER:
-			mode = Mode.CIRCLE   # done being comboed: answer back
-			timer = 0.0
+			_answer = true   # done being comboed: take a turn
+		return input
+	if _answer and me.state == Fighter.State.MOVE:
+		_answer = false
+		mode = Mode.CIRCLE
+		timer = 0.0
+		if rng.randf() < float(ai.evade):   # hop clear first
+			input.move = (-dir + dir.orthogonal() * strafe * 0.5).normalized()
+			input.want = "dodge"
+			timer = 0.42
 		return input
 	_consider_guard(dt, target, dist)
 	match mode:
@@ -79,14 +88,12 @@ func _commit(input: FighterInput, dir: Vector2, dist: float, sim: CombatSim) -> 
 	if sequence.is_empty():
 		if me.state != Fighter.State.ATTACK: _disengage(sim, 0.3)
 		return
-	var next := DB.attack(sequence[0])
 	if me.state == Fighter.State.ATTACK:
 		if me.attack_phase() == 2:
 			input.want = sequence[0]
 			input.chain = true
 		return
-	var reach: float = next.reach + float(next.lunge) * (next.active + next.windup * 0.3) * 0.8
-	if dist <= reach: input.want = sequence[0]
+	if dist <= me.range_of(sequence[0]) * 0.93: input.want = sequence[0]
 	elif timer <= 0.0: _disengage(sim, 0.2)
 	else:
 		input.move = dir

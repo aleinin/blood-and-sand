@@ -8,15 +8,18 @@ signal host_pressed
 signal join_pressed(code: String)
 signal lobby_pressed
 signal left
+signal style_chosen(id: String)
 signal name_changed(value: String)
 signal setting_changed(id: String, on: bool)
 
-const CONTROLS := "WASD move     Mouse aim     Shift sprint     Space dodge\nLeft click attack (hold to charge)     Right click block (tap just before a hit to parry)\nQ shield bash     E shield charge     F kick (breaks blocks)     Middle click lock on"
+const CONTROLS := "WASD move     Mouse aim     Shift sprint     Space dodge\nLeft click attack (hold to charge)     Right click block (tap just before a hit to parry)\nQ  E  F  your weapon's three abilities     R  ultimate, when charged     Middle click lock on"
+const ULT_HINT := "Perfect parries and perfect dodges charge your ultimate fastest. A foe glowing blue has braced: defend, it is their turn."
 const LEGEND := "White circle: block, parry or dodge.   Yellow triangle: heavy, wrecks your guard.   Red cross: cannot be blocked, dodge it."
 
 var settings := {"shake": true, "blood": true, "intent": true, "slowmo": true}
 var paused := false
 var player_name := "Gladiator"
+var style := "player"
 var _box: VBoxContainer
 
 
@@ -34,11 +37,11 @@ func _ready() -> void:
 	style.bg_color = Color("1d130c")
 	style.border_color = Color("a8763a")
 	style.set_border_width_all(2)
-	style.set_content_margin_all(34)
+	style.set_content_margin_all(26)
 	panel.add_theme_stylebox_override("panel", style)
 	center.add_child(panel)
 	_box = VBoxContainer.new()
-	_box.add_theme_constant_override("separation", 12)
+	_box.add_theme_constant_override("separation", 9)
 	panel.add_child(_box)
 
 
@@ -65,7 +68,7 @@ func _field(parent: Node, hint: String, value: String, longest: int, width: floa
 func _button(text: String, action: Callable, parent: Node = null, width := 480.0) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(width, 46)
+	b.custom_minimum_size = Vector2(width, 42)
 	b.size_flags_horizontal = SIZE_SHRINK_CENTER
 	b.add_theme_font_size_override("font_size", 20)
 	for look: Array in [["normal", "4a1512"], ["hover", "7d1f19"], ["pressed", "320e0c"], ["focus", "7d1f19"]]:
@@ -91,6 +94,30 @@ func _open(title: String, color: Color, text: String) -> void:
 	show()
 
 
+## Weapon picker. Picking one shows its abilities.
+func _styles() -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	_box.add_child(row)
+	var info := Label.new()
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.add_theme_font_size_override("font_size", 16)
+	info.add_theme_color_override("font_color", Hud.GOLD)
+	var buttons := {}
+	var refresh := func() -> void:
+		for id: String in buttons: buttons[id].modulate = Color(1.5, 1.4, 1.1) if id == style else Color(0.6, 0.6, 0.6)
+		var d := DB.fighter(style)
+		info.text = "%s\nQ %s     E %s     F %s     R %s" % [d.blurb, d.abilities[0].name, d.abilities[1].name, d.abilities[2].name, d.ult_name]
+	for id: String in DB.STYLES:
+		buttons[id] = _button(DB.fighter(id).style, func() -> void:
+			style = id
+			refresh.call()
+			style_chosen.emit(id), row, 230)
+	_box.add_child(info)
+	refresh.call()
+
+
 func _fights() -> void:
 	for i in DB.fights().size():
 		var f: Dictionary = DB.fights()[i]
@@ -98,7 +125,9 @@ func _fights() -> void:
 
 
 func title() -> void:
-	_open("BLOOD AND SAND", Hud.GOLD, "Play alone")
+	_open("BLOOD AND SAND", Hud.GOLD, "Choose your weapon")
+	_styles()
+	_label("Play alone", 19, Hud.PARCHMENT)
 	_fights()
 	_label("Play together (2 to 4 players)", 19, Hud.PARCHMENT)
 	var row := HBoxContainer.new()
@@ -121,6 +150,7 @@ func title() -> void:
 	_button("Join", go, row, 110)
 	_label(CONTROLS, 16, Hud.PARCHMENT)
 	_label(LEGEND, 16, Hud.PARCHMENT)
+	_label(ULT_HINT, 16, Hud.PARCHMENT)
 	_button("Quit", get_tree().quit)
 
 
@@ -132,7 +162,8 @@ func message(title_text: String, text: String) -> void:
 func lobby(code: String, people: Array, hosting: bool) -> void:
 	_open("CODE: " + code, Hud.GOLD, "Friends pick Join on the main menu and type this code." if hosting else "Waiting for the host to pick a fight.")
 	for p: Variant in people:
-		if p is Dictionary: _label(str(p.get("name", "?")) + ("" if p.get("online", true) else " (reconnecting)"), 22, Color("a9d6a0"))
+		if p is Dictionary: _label(str(p.get("name", "?")) + (",  " + str(DB.fighter(p.style).style).to_lower() if p.get("style", "") in DB.STYLES else "") + ("" if p.get("online", true) else " (reconnecting)"), 22, Color("a9d6a0"))
+	_styles()
 	if hosting:
 		_button("Copy code", func() -> void: DisplayServer.clipboard_set(code))
 		_fights()

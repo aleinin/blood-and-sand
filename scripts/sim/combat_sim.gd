@@ -4,9 +4,13 @@ extends RefCounted
 
 const ARENA_RADIUS := 12.0
 const MAX_LAG := 0.3   ## most delay the host will forgive, in seconds
+const EDGE := 0.05     ## blade thickness
+const HERO_EDGE := 0.13  ## players get slightly generous blades, enemies do not
+const NET_SPEED := 15.0
 
 var fighters: Array[Fighter] = []
 var events: Array[Dictionary] = []
+var nets: Array[Dictionary] = []
 var time := 0.0
 var max_attackers := 1
 var _tokens: Dictionary = {}
@@ -30,6 +34,7 @@ func step(dt: float, inputs: Dictionary) -> void:
 	for f in fighters:
 		f.step(dt, inputs.get(f.id, FighterInput.new()), self)
 	_separate()
+	_move_nets(dt)
 	_resolve_pending()
 	if fighters.any(func(f: Fighter) -> bool: return f.remote):
 		_history.append([time, fighters.map(func(f: Fighter) -> Vector2: return f.pos)])
@@ -51,35 +56,49 @@ func take_events() -> Array[Dictionary]:
 	return out
 
 
-## Weapon sweep between two moments of the active window, tested against body circles.
+## Everyone a fighter could bump into.
+func crowd() -> Array[Fighter]:
+	return fighters
+
+
+## True when an opponent is right in front, so a step should stop rather than shove.
+func blocked_ahead(f: Fighter) -> bool:
+	for o in crowd():
+		if o.team == f.team or not o.alive() or o.state == Fighter.State.DOWN: continue
+		var to := o.pos - f.pos
+		var ahead := to.dot(f.forward())
+		if ahead > 0.0 and ahead < Fighter.RADIUS * 2.0 + 0.1 and absf(to.cross(f.forward())) < 0.45: return true
+	return false
+
+
+## Test the weapon's real path between two moments of the active window against bodies.
 func sweep(f: Fighter, t0: float, t1: float) -> void:
 	var a := f.attack
-	var p0 := clampf(t0 / a.active, 0.0, 1.0)
-	var p1 := clampf(t1 / a.active, 0.0, 1.0)
-	var a0 := lerpf(a.from, a.to, 0.0 if a.all_arc else p0)
-	var a1 := lerpf(a.from, a.to, 1.0 if a.all_arc else p1)
-	var reach: float = a.reach
-	if a.from == a.to: reach *= lerpf(0.55, 1.0, p1)   # thrusts extend
+	var lines: Array = []
+	if a.area <= 0.0:
+		var path := Blade.bake(f.def.look, a, f.anim())
+		for k in 5:
+			var p := clampf(lerpf(t0, t1, k / 4.0) / a.active, 0.0, 1.0)
+			for s: Array in path[roundi(p * Blade.SAMPLES)]:
+				lines.append([f.pos + s[0].rotated(-f.yaw), f.pos + s[1].rotated(-f.yaw)])
+	var edge := HERO_EDGE if f.def.has("abilities") else EDGE
 	for other in fighters:
 		if other.team == f.team or not other.alive() or f.hit_ids.has(other.id): continue
 		if other.remote:
-			_pending.append({"time": time, "from": f, "to": other, "attack": a, "serial": f.attack_serial,
-				"pos": f.pos, "forward": f.forward(), "reach": reach, "a0": a0, "a1": a1})
+			_pending.append({"time": time, "from": f, "to": other, "attack": a, "serial": f.attack_serial, "pos": f.pos, "lines": lines, "edge": edge})
 			continue
 		var at := _seen_position(other, f.view_time) if f.remote else other.pos
-		if not _touches(a, f.pos, f.forward(), reach, a0, a1, at): continue
+		if not _touches(a, f.pos, lines, at, other.body() + edge): continue
 		f.hit_ids.append(other.id)
 		other.receive(f, self)
 		if f.state != Fighter.State.ATTACK: return   # parried mid-swing
 
 
-func _touches(a: Dictionary, from: Vector2, forward: Vector2, reach: float, a0: float, a1: float, at: Vector2) -> bool:
-	var offset := at - from
-	var dist := offset.length()
-	if dist - Fighter.RADIUS > reach: return false
-	var angle := -rad_to_deg(forward.angle_to(offset))   # positive = left
-	var margin: float = a.width + rad_to_deg(asin(clampf(Fighter.RADIUS / maxf(dist, 0.01), 0.0, 1.0)))
-	return angle >= minf(a0, a1) - margin and angle <= maxf(a0, a1) + margin
+func _touches(a: Dictionary, from: Vector2, lines: Array, at: Vector2, radius: float) -> bool:
+	if a.area > 0.0: return at.distance_to(from) <= float(a.area) + radius
+	for s: Array in lines:
+		if Geometry2D.get_closest_point_to_segment(at, s[0], s[1]).distance_to(at) <= radius: return true
+	return false
 
 
 ## Enemy swings at a remote player are judged once that player has seen them, using what they did by then.
@@ -93,7 +112,7 @@ func _resolve_pending() -> void:
 			continue
 		var key := [p.from.id, p.serial, to.id]
 		if _landed.has(key) or not to.alive(): continue
-		if not _touches(p.attack, p.pos, p.forward, p.reach, p.a0, p.a1, to.pos): continue
+		if not _touches(p.attack, p.pos, p.lines, to.pos, to.body() + float(p.edge)): continue
 		_landed[key] = true
 		to.receive(p.from, self, p.attack)
 	_pending = waiting
@@ -104,6 +123,22 @@ func _seen_position(target: Fighter, seen: float) -> Vector2:
 	for i in range(_history.size() - 1, -1, -1):
 		if _history[i][0] <= seen: return _history[i][1][target.id - 1]
 	return target.pos
+
+
+func throw_net(f: Fighter) -> void:
+	nets.append({"from": f, "attack": f.attack, "pos": f.pos + f.forward() * 0.6, "dir": f.forward(), "left": f.attack.projectile})
+	emit("net", f, null, {"pos": f.pos, "dir": f.forward(), "range": f.attack.projectile})
+
+
+func _move_nets(dt: float) -> void:
+	for n in nets:
+		n.pos += n.dir * NET_SPEED * dt
+		n.left -= NET_SPEED * dt
+		for o in enemies_of(n.from):
+			if n.left > 0.0 and o.pos.distance_to(n.pos) < o.body() + 0.45:
+				o.receive(n.from, self, n.attack)
+				n.left = 0.0
+	nets = nets.filter(func(n: Dictionary) -> bool: return n.left > 0.0)
 
 
 func request_token(f: Fighter) -> bool:
@@ -139,10 +174,10 @@ func winner() -> int:
 func _separate() -> void:
 	for i in fighters.size():
 		var a := fighters[i]
-		if a.alive():
+		if a.alive() and not a.passing():
 			for j in range(i + 1, fighters.size()):
 				var b := fighters[j]
-				if not b.alive(): continue
+				if not b.alive() or b.passing(): continue
 				var d := b.pos - a.pos
 				var gap := Fighter.RADIUS * 2.0 - d.length()
 				if gap > 0.0:

@@ -8,17 +8,19 @@ signal rejoined(peer: int)
 signal fight_started(index: int, roster: Array, my_id: int, stamp: int)
 signal snapshot(stamp: int, time: float, fighters: Array, ack: int, own: Array, events: Array)
 signal sent_to_lobby
+signal go(stamp: int, count: float)   ## everyone has loaded: start after this many seconds
 
 enum Role { NONE, HOST, CLIENT }
 
-const VERSION := 1
-const WANTS := ["", "light", "dodge", "secondary", "special", "kick"]
+const VERSION := 2
+const WANTS := ["", "light", "dodge", "a1", "a2", "a3", "ult"]
 const CLOTHS := ["8f1d1d", "1f4a7a", "5d7a24", "6a2f7d"]
 
 var role: int = Role.NONE
 var code := ""
 var my_name := "Gladiator"
 var token := ""
+var my_style := "player"
 var players: Dictionary = {}   ## host only: peer -> {name, token, online, fighter, queue, last, ack, view}
 var lobby: Array = []          ## [{name, online}] shown to everyone
 var relay := RelayClient.new()
@@ -33,6 +35,7 @@ func _ready() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load("user://player.cfg")
 	my_name = clean_name(cfg.get_value("player", "name", "Gladiator"))
+	set_style(str(cfg.get_value("player", "style", "player")), false)
 	token = str(cfg.get_value("player", "token", ""))
 	if token.length() != 32:
 		token = Crypto.new().generate_random_bytes(16).hex_encode()
@@ -70,7 +73,17 @@ func save_name(value: String) -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("player", "name", my_name)
 	cfg.set_value("player", "token", token)
+	cfg.set_value("player", "style", my_style)
 	cfg.save("user://player.cfg")
+
+
+func set_style(style: String, tell := true) -> void:
+	if not style in DB.STYLES: style = "player"
+	my_style = style
+	if not tell: return
+	save_name(my_name)
+	if hosting(): _refresh_lobby()
+	elif online(): relay.send(1, ["style", style])
 
 
 func host() -> void:
@@ -94,7 +107,7 @@ func leave() -> void:
 func _on_entered(p_code: String, _id: int) -> void:
 	code = p_code
 	if hosting(): _refresh_lobby()
-	else: relay.send(1, ["hello", VERSION, my_name, token])
+	else: relay.send(1, ["hello", VERSION, my_name, token, my_style])
 
 
 func _on_left(peer: int) -> void:
@@ -105,8 +118,8 @@ func _on_left(peer: int) -> void:
 
 
 func _refresh_lobby() -> void:
-	lobby = [{"name": my_name + " (host)", "online": true}]
-	for p: Dictionary in players.values(): lobby.append({"name": p.name, "online": p.online})
+	lobby = [{"name": my_name + " (host)", "online": true, "style": my_style}]
+	for p: Dictionary in players.values(): lobby.append({"name": p.name, "online": p.online, "style": p.style})
 	relay.send(0, ["lobby", lobby])
 	lobby_changed.emit()
 
@@ -126,7 +139,25 @@ func begin_fight(index: int, roster: Array, ids: Dictionary, stamp: int) -> void
 		players[peer].last = FighterInput.new()
 		players[peer].ack = 0
 		players[peer].view = 0.0
+		players[peer].ready = false
 		relay.send(peer, ["start", index, roster, ids[peer], stamp])
+
+
+## Names of players who are still loading. Anyone who drops out is no longer waited for.
+func still_loading() -> Array:
+	var out: Array = []
+	for p: Dictionary in players.values():
+		if p.online and int(p.fighter) != 0 and not p.ready: out.append(p.name)
+	return out
+
+
+func send_go(count: float) -> void:
+	for peer: int in players:
+		if int(players[peer].fighter) != 0: relay.send(peer, ["go", stamp_now, count])
+
+
+func report_ready(stamp: int) -> void:
+	relay.send(1, ["ready", stamp])
 
 
 func to_lobby() -> void:
@@ -168,7 +199,7 @@ func _on_received(from: int, m: Array) -> void:
 
 ## Everything here comes from another computer, so check it before using it.
 func _host_receive(from: int, m: Array) -> void:
-	if m[0] is String and m[0] == "hello" and m.size() == 4 and not players.has(from):
+	if m[0] is String and m[0] == "hello" and m.size() == 5 and not players.has(from):
 		if not m[1] is int or m[1] != VERSION:
 			relay.send(from, ["refuse", "Different game version. Everyone needs the same download."])
 			return
@@ -179,13 +210,22 @@ func _host_receive(from: int, m: Array) -> void:
 			players[from] = players[returning]
 			players.erase(returning)
 			players[from].online = true
+			players[from].ready = false
+			players[from].admitted = 0   # let back in once they have loaded again
 			players[from].queue.clear()
 			players[from].ack = 0
 		else:
-			players[from] = {"name": clean_name(m[2]), "token": str(m[3]).left(64), "online": true, "fighter": 0,
+			players[from] = {"name": clean_name(m[2]), "token": str(m[3]).left(64), "online": true, "fighter": 0, "ready": false,
+				"style": m[4] if m[4] is String and m[4] in DB.STYLES else "player",
 				"queue": [], "last": FighterInput.new(), "ack": 0, "view": 0.0}
 		_refresh_lobby()
 		if returning and int(players[from].fighter) != 0: rejoined.emit(from)
+	elif m[0] is String and m[0] == "style" and m.size() == 2 and players.has(from):
+		if m[1] is String and m[1] in DB.STYLES: players[from].style = m[1]
+		_refresh_lobby()
+	elif m[0] is String and m[0] == "ready" and m.size() == 2 and players.has(from):
+		if m[1] is int and m[1] == stamp_now:
+			players[from].ready = true
 	elif m[0] is String and m[0] == "in" and m.size() == 5 and players.has(from):
 		var p: Dictionary = players[from]
 		if m[1] is int and m[1] == stamp_now and m[2] is int and m[3] is float and is_finite(m[3]) and valid_input(m[4]) and p.queue.size() < 120:
@@ -211,4 +251,5 @@ func _client_receive(m: Array) -> void:
 			ended.emit(str(m[1]))
 		"start": if m.size() == 5: fight_started.emit(m[1], m[2], m[3], m[4])
 		"snap": if m.size() == 7: snapshot.emit(m[1], m[2], m[3], m[4], m[5], m[6])
+		"go": if m.size() == 3: go.emit(m[1], float(m[2]))
 		"back": sent_to_lobby.emit()

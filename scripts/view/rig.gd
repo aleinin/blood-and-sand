@@ -1,14 +1,15 @@
 class_name Rig
 extends Node3D
 ## Procedural gladiator body. To use real models later, make another node with the same
-## surface: build(look), set_pose(...), jolt, fall, rise, step_ragdoll, flash(color), blade_tip, blade_base.
+## surface: build(look), set_pose, plant, unwind, jolt, fall, rise, step_ragdoll, flash, glow, blades, net_bundle.
 
-const JOINTS := ["pelvis", "spine", "neck", "sh_r", "el_r", "wr_r", "sh_l", "el_l", "th_l", "kn_l", "th_r", "kn_r"]
+const JOINTS := ["pelvis", "spine", "neck", "sh_r", "el_r", "wr_r", "sh_l", "el_l", "wr_l", "th_l", "kn_l", "th_r", "kn_r"]
 
 var joints: Dictionary = {}
 var shield: Node3D
-var blade_tip: Node3D
-var blade_base: Node3D
+var blades: Dictionary = {}   ## hand -> [base node, tip node]
+var net_bundle: Node3D
+var _glow := Color(0, 0, 0, 0)
 var pose: Dictionary = {}
 var _hip_height := 0.95
 var _flash_material := StandardMaterial3D.new()
@@ -67,15 +68,26 @@ func build(look: Dictionary) -> void:
 		var kn := joint("kn_" + side, th, Vector3(0, -0.43, 0))
 		ball(kn, Vector3.ONE * 0.073 * bulk, Vector3.ZERO, metal if side == "l" else skin)
 		limb(kn, 0.075 * bulk, 0.045, 0.4, Vector3(0, -0.2, 0), metal if side == "l" else leather)
-		box(kn, Vector3(0.1, 0.07, 0.25), Vector3(0, -0.415, -0.055), leather)
+		var ft := joint("ft_" + side, kn, Vector3(0, -0.4, 0))
+		box(ft, Vector3(0.1, 0.07, 0.25), Vector3(0, -0.015, -0.055), leather)
 
 	var wrist := joint("wr_r", joints.el_r, Vector3(0, -0.29, 0))
 	ball(wrist, Vector3.ONE * 0.052, Vector3.ZERO, skin)
-	_gladius(wrist, iron, metal, leather, 1.25 if look.helmet == "bull" else 1.0)
+	var off_hand := joint("wr_l", joints.el_l, Vector3(0, -0.29, 0))
+	ball(off_hand, Vector3.ONE * 0.052, Vector3.ZERO, skin)
+	if look.weapon == "trident": _trident(wrist, iron, leather)
+	else: _sword("r", wrist, iron, metal, leather, Blade.TIP[look.weapon])
+	if look.weapon == "dual": _sword("l", off_hand, iron, metal, leather, Blade.TIP.dual)
 	shield = Node3D.new()
 	add_child(shield)
 	if look.shield == "scutum": _scutum(cloth, metal)
-	else: _round_shield(cloth, metal)
+	elif look.shield == "round": _round_shield(cloth, metal)
+	elif look.shield == "net":
+		net_bundle = Node3D.new()
+		off_hand.add_child(net_bundle)
+		for k in 5:
+			var rope := ball(net_bundle, Vector3(0.05, 0.16, 0.05), Vector3((k - 2) * 0.03, -0.12, 0.02 * (k % 2)), mat(Color("a08a5c"), 1.0))
+			rope.rotation_degrees = Vector3(k * 17, 0, (k - 2) * 16)
 	pose = {}
 
 
@@ -137,6 +149,10 @@ func box(parent: Node3D, size: Vector3, at: Vector3, m: Material) -> MeshInstanc
 
 
 func _helmet(neck: Node3D, type: String, metal: Material, cloth: Material) -> void:
+	if type == "none":   # hair and a headband
+		ball(neck, Vector3(0.118, 0.12, 0.13), Vector3(0, 0.245, 0.012), mat(Color("2a1b12"), 0.95))
+		limb(neck, 0.119, 0.121, 0.028, Vector3(0, 0.245, 0), cloth, 1.06)
+		return
 	ball(neck, Vector3(0.13, 0.13, 0.145), Vector3(0, 0.25, 0), metal)
 	var dark := mat(Color("120d0a"), 1.0)
 	if type == "cap":
@@ -155,23 +171,39 @@ func _helmet(neck: Node3D, type: String, metal: Material, cloth: Material) -> vo
 		box(neck, Vector3(0.05, 0.1, 0.34), Vector3(0, 0.49, 0.03), cloth)
 
 
-func _gladius(wrist: Node3D, iron: Material, metal: Material, leather: Material, size: float) -> void:
-	# Blade runs along -Z from the hand.
-	var grip := limb(wrist, 0.018, 0.018, 0.16, Vector3(0, 0, 0), leather)
+## Blades run along -Z from the hand. Their length comes from Blade.TIP, which the hit test also uses.
+func _sword(side: String, wrist: Node3D, iron: Material, metal: Material, leather: Material, tip_at: float) -> void:
+	var grip := limb(wrist, 0.018, 0.018, 0.16, Vector3.ZERO, leather)
 	grip.rotation_degrees.x = 90
 	ball(wrist, Vector3.ONE * 0.032, Vector3(0, 0, 0.1), metal)
 	box(wrist, Vector3(0.035, 0.13, 0.03), Vector3(0, 0, -0.085), metal)
-	var length := 0.62 * size
-	box(wrist, Vector3(0.014, 0.062 * size, length), Vector3(0, 0, -0.1 - length * 0.5), iron)
-	var tip := limb(wrist, 0.0, 0.031 * size, 0.12, Vector3(0, 0, -0.1 - length - 0.06), iron)
-	tip.rotation_degrees.x = -90
-	tip.scale.x = 0.25
-	blade_base = Node3D.new()
-	blade_base.position.z = -0.25
-	wrist.add_child(blade_base)
-	blade_tip = Node3D.new()
-	blade_tip.position.z = -0.2 - length
-	wrist.add_child(blade_tip)
+	var length := tip_at - 0.22
+	var wide := 0.05 + 0.02 * tip_at
+	box(wrist, Vector3(0.014, wide, length), Vector3(0, 0, -0.1 - length * 0.5), iron)
+	var point := limb(wrist, 0.0, wide * 0.5, 0.12, Vector3(0, 0, -0.1 - length - 0.06), iron)
+	point.rotation_degrees.x = -90
+	point.scale.x = 0.25
+	_mark(side, wrist, 0.3, tip_at)
+
+
+func _trident(wrist: Node3D, iron: Material, wood: Material) -> void:
+	var shaft := limb(wrist, 0.019, 0.019, 1.62, Vector3(0, 0, -0.19), wood)
+	shaft.rotation_degrees.x = 90
+	box(wrist, Vector3(0.24, 0.03, 0.03), Vector3(0, 0, -1.0), iron)
+	for x: float in [-0.105, 0.0, 0.105]:
+		var long := 0.3 if x == 0.0 else 0.24
+		var prong := limb(wrist, 0.002, 0.016, long, Vector3(x, 0, -1.0 - long * 0.5), iron)
+		prong.rotation_degrees.x = -90
+	_mark("r", wrist, 0.75, Blade.TIP.trident)
+
+
+func _mark(side: String, wrist: Node3D, from: float, to: float) -> void:
+	blades[side] = []
+	for z: float in [from, to]:
+		var n := Node3D.new()
+		n.position.z = -z
+		wrist.add_child(n)
+		blades[side].append(n)
 
 
 func _scutum(cloth: Material, metal: Material) -> void:
@@ -214,7 +246,7 @@ func set_pose(target: Dictionary, rate: float, damping: float, snap: bool, delta
 		pose[id] = a
 		_speed[id] = v
 		joints[id].rotation_degrees = a
-	var w := 1.0 - exp(-rate * delta)
+	var w := 1.0 if snap else 1.0 - exp(-rate * delta)
 	pose["drop"] = lerpf(pose.get("drop", 0.0), target.get("drop", 0.0), w)
 	pose["shield"] = (pose.get("shield", Vector3.ZERO) as Vector3).lerp(target.get("shield", Vector3.ZERO), w)
 	joints.pelvis.position = Vector3(0, _hip_height - float(pose.drop), 0)
@@ -224,9 +256,67 @@ func set_pose(target: Dictionary, rate: float, damping: float, snap: bool, delta
 		for id: String in JOINTS:
 			joints[id].quaternion = (_fallen[id] as Quaternion).slerp(joints[id].quaternion, t)
 		joints.pelvis.position = _fallen_at.lerp(joints.pelvis.position, t)
+	for side: String in ["l", "r"]: joints["ft_" + side].rotation = Vector3.ZERO
 	# Shield rides on the left hand but keeps a body-space facing.
 	shield.basis = Basis.from_euler((pose.shield as Vector3) * PI / 180.0)
 	shield.position = to_local(joints.el_l.to_global(Vector3(0, -0.2, 0))) + shield.basis * Vector3(0, 0, -0.09)
+
+
+## After an idle that spins a blade right round, drop the extra turns so it does not unwind.
+func unwind() -> void:
+	for id: String in ["wr_r", "wr_l"]:
+		var a: Vector3 = pose.get(id, Vector3.ZERO)
+		pose[id] = Vector3(wrapf(a.x, -180.0, 180.0), a.y, a.z)
+
+
+## Bend the legs so the feet rest on these ground points, lowering the hips if they must stretch.
+func plant(left: Vector3, right: Vector3, weight_l: float, weight_r: float, yaw: float) -> void:
+	var size := scale.x
+	var feet := {"l": left + Vector3(0, 0.05 * size, 0), "r": right + Vector3(0, 0.05 * size, 0)}
+	var weight := {"l": weight_l, "r": weight_r}
+	var longest := 0.82 * size
+	var lower := 0.0
+	for side: String in feet:
+		if weight[side] <= 0.0: continue
+		var hip: Vector3 = joints["th_" + side].global_position
+		var flat := Vector2(hip.x - feet[side].x, hip.z - feet[side].z).length()
+		var height := sqrt(maxf(longest * longest - flat * flat, 0.09 * size * size))
+		lower = maxf(lower, (hip.y - feet[side].y - height) * weight[side])
+	lower = minf(lower, 0.13 * size)   # beyond this the trailing foot drags instead
+	joints.pelvis.global_position.y -= lower
+	var forward := Vector3(-sin(yaw), 0, -cos(yaw))
+	var side_axis := Vector3(cos(yaw), 0, -sin(yaw))
+	for side: String in feet:
+		if weight[side] <= 0.0: continue
+		var th: Node3D = joints["th_" + side]
+		var kn: Node3D = joints["kn_" + side]
+		var ft: Node3D = joints["ft_" + side]
+		var hip := th.global_position
+		var to: Vector3 = feet[side] - hip
+		var d := clampf(to.length(), 0.12, 0.829 * size)
+		var dir := to.normalized()
+		var l1 := 0.43 * size
+		var l2 := 0.40 * size
+		var along := (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+		var bend := sqrt(maxf(0.0, l1 * l1 - along * along))
+		var out := (forward + side_axis * (0.25 if side == "r" else -0.25)).normalized()
+		var pole := (out - dir * out.dot(dir)).normalized()
+		var knee := hip + dir * along + pole * bend
+		var was := [th.quaternion.normalized(), kn.quaternion.normalized()]
+		_aim("th_" + side, hip - knee, side_axis)
+		th.scale = Vector3.ONE
+		th.quaternion = (was[0] as Quaternion).slerp(th.quaternion.normalized(), weight[side])
+		_aim("kn_" + side, knee - (hip + dir * d), side_axis)
+		kn.scale = Vector3.ONE
+		kn.quaternion = (was[1] as Quaternion).slerp(kn.quaternion.normalized(), weight[side])
+		if weight[side] > 0.5:
+			var raised := clampf((feet[side].y - 0.05 * size) * 3.5, 0.0, 0.8)
+			ft.global_basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -raised) * Basis.from_scale(Vector3.ONE * size)
+	shield.position.y -= lower / size
+
+
+func glow(color: Color, alpha: float) -> void:
+	_glow = Color(color, alpha)
 
 
 ## Knock the body about without leaving the animation. dir is in body space, -z forward.
@@ -301,4 +391,5 @@ func flash(color: Color, strength := 0.5) -> void:
 
 func _process(delta: float) -> void:
 	_flash = maxf(0.0, _flash - delta / maxf(Engine.time_scale, 0.01) * 7.0)
-	_flash_material.albedo_color.a = _flash
+	if _flash <= 0.0 and _glow.a > 0.0: _flash_material.albedo_color = _glow
+	else: _flash_material.albedo_color.a = _flash
