@@ -60,7 +60,10 @@ func _run() -> void:
 		test_limits()
 		test_network_state()
 		test_ragdoll()
-	if only != "rules": test_balance(only)
+		test_lag()
+		test_bad_input()
+	if only in ["", "coop"]: test_coop()
+	if not only in ["rules", "coop"]: test_balance(only)
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -169,6 +172,69 @@ func test_ragdoll() -> void:
 		check(sane, "ragdoll stays in the arena")
 		check(fastest < 0.8, "ragdoll settles (%.2f m/s)" % fastest)
 		rig.free()
+
+
+## A remote player reacts to what they see, `lag` seconds late. On-time reactions must still count.
+func test_lag() -> void:
+	for lag: float in [0.05, 0.15, 0.25]:
+		for reaction: String in ["parry", "dodge", "none", "early"]:
+			var sim := duel()
+			var p := sim.by_id(1)
+			p.remote = true
+			var past: Array = []
+			for n in 120:
+				var e := sim.by_id(2)
+				past.append([sim.time, e.windup() - e.state_time if e.state == Fighter.State.ATTACK else 9.0])
+				var seen: Array = past[maxi(0, past.size() - 1 - roundi(lag / DT))]
+				p.view_time = seen[0]
+				var i := inp()
+				if reaction == "parry": i.block = seen[1] < 0.08
+				if reaction == "dodge" and seen[1] < 0.03: i.want = "dodge"
+				if reaction == "early": i.block = seen[1] < 0.42 and seen[1] > 0.3
+				sim.step(DT, {1: i, 2: inp("tiro_slash" if n == 0 else "", false, PI)})
+			var label := "%s at %d ms lag" % [reaction, lag * 1000]
+			var hits := types(sim).count("hit")
+			if reaction == "parry": check("perfect_parry" in types(sim) and hits == 0, label)
+			elif reaction == "dodge": check("perfect_dodge" in types(sim) and hits == 0, label)
+			else: check(hits == 1, label + " is hit exactly once")
+	var cheat := duel()
+	cheat.by_id(1).remote = true   # never reports seeing anything
+	for n in 120: cheat.step(DT, {2: inp("tiro_slash" if n == 0 else "", false, PI)})
+	check("hit" in types(cheat), "withholding acknowledgements does not avoid damage")
+
+
+func test_bad_input() -> void:
+	check(Session.valid_input(inp("light", true, 1.0).pack()), "normal input accepted")
+	for bad: Variant in [null, [], "x", [Vector2.ZERO], [Vector2(NAN, 0), 0.0, "", false, false, false],
+			[Vector2.ZERO, INF, "", false, false, false], [Vector2.ZERO, 0.0, "bull_spin", false, false, false], [1, 2, 3, 4, 5, 6]]:
+		check(not Session.valid_input(bad), "bad input refused: " + str(bad))
+	check(Session.clean_name("  a[b] " + "x".repeat(50)).length() <= 14, "names are trimmed")
+
+
+func test_coop() -> void:
+	var game: Script = load("res://scripts/game/main.gd")
+	print("co-op: fight, players, wins with 60% readers, avg s, avg survivors")
+	for index in DB.fights().size():
+		for count: int in [2, 4]:
+			var wins := 0
+			var total := 0.0
+			var left := 0
+			for s in 16:
+				var names: Array = []
+				for k in count: names.append("P%d" % k)
+				var sim: CombatSim = game.make_sim(game.roster(index, names))
+				var minds := {}
+				for f in sim.fighters: minds[f.id] = PlayerBot.new(f, 0.6, s * 10 + f.id) if f.team == 1 else Brain.new(f, s)
+				while sim.winner() == 0 and sim.time < 240.0:
+					var inputs := {}
+					for id: int in minds: inputs[id] = minds[id].think(DT, sim)
+					sim.step(DT, inputs)
+				check(sim.time < 240.0, "co-op fight ends")
+				if sim.winner() == 1: wins += 1
+				total += sim.time
+				left += sim.fighters.filter(func(f: Fighter) -> bool: return f.team == 1 and f.alive()).size()
+			print("%-12s %d  %2d/16  %5.1f  %.1f" % [DB.fights()[index].id, count, wins, total / 16.0, left / 16.0])
+			check(wins >= 4, "%s is winnable with %d players" % [DB.fights()[index].id, count])
 
 
 func test_balance(only: String) -> void:

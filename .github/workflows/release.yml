@@ -1,0 +1,42 @@
+name: Windows release
+# Push a tag such as v0.3.0 to build the game and publish it on the Releases page.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GODOT: 4.8-stable
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Godot
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/$GODOT"
+          curl -fsSLO "$base/Godot_v${GODOT}_linux.x86_64.zip" &
+          curl -fsSLO "$base/Godot_v${GODOT}_export_templates.tpz" &
+          curl -fsSLO "$base/SHA512-SUMS.txt" &
+          wait
+          grep -E "Godot_v${GODOT}_(linux.x86_64.zip|export_templates.tpz)$" SHA512-SUMS.txt | sha512sum -c -
+          unzip -q "Godot_v${GODOT}_linux.x86_64.zip"
+          mv "Godot_v${GODOT}_linux.x86_64" /usr/local/bin/godot
+          dir="$HOME/.local/share/godot/export_templates/${GODOT/-/.}"
+          mkdir -p "$dir"
+          unzip -q -j "Godot_v${GODOT}_export_templates.tpz" "templates/windows_*x86_64*" templates/version.txt -d "$dir"
+      - name: Test
+        run: |
+          godot --headless --path . --import
+          godot --headless --path . --script res://tests/run_tests.gd -- --only=rules
+          godot --headless --path . --script res://tests/run_input.gd
+      - name: Build
+        run: |
+          mkdir -p build
+          godot --headless --path . --export-release Windows build/BloodAndSand.exe
+          test -s build/BloodAndSand.exe
+          cd build && zip -9 BloodAndSand-windows.zip BloodAndSand.exe
+      - name: Publish
+        run: gh release create "$GITHUB_REF_NAME" build/BloodAndSand-windows.zip --title "Blood and Sand $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md

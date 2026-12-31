@@ -1,13 +1,16 @@
 extends Node3D
-## Runs a local fight: gathers inputs, steps the simulation, shows events.
-## Automated run: godot --path . -- --demo=<fight index> --shots=<folder>
+## Runs a fight: gathers inputs, steps the simulation (or follows the host), shows events.
+## Automated run: godot --path . -- --demo=<fight index> [--shots=<folder>] [--host=<players> --codefile=<path> | --join=<code>]
+
+const SNAP_EVERY := 2   ## physics ticks between snapshots
+const START_X := [0.0, -1.8, 1.8, 3.6]
 
 var sim: CombatSim
 var me: Fighter
 var brains: Dictionary = {}
 var views: Dictionary = {}
 var fight_index := 0
-var running := false
+var running := false     ## the fight is advancing
 var ending := -1.0
 var stats := {}
 var arena := Arena.new()
@@ -15,12 +18,21 @@ var camera := Camera3D.new()
 var hud := Hud.new()
 var menu := Menu.new()
 var local := LocalInput.new()
+var session := Session.new()
+var client: ClientView   ## set only while playing in someone else's game
 var bot: PlayerBot
 var slowmo := SlowMo.new()
 var _spotlight: Fighter
 var _shake := 0.0
 var _focus := Vector3.ZERO
+var _roster_now: Array = []
+var _peer_fighter: Dictionary = {}   ## host: peer -> fighter id
+var _outbox: Array = []
+var _tick := 0
+var _stamp := 0
 var _demo := -1
+var _demo_players := 1
+var _demo_drop := -1.0
 var _shots := ""
 var _shot_at := 1.0
 var _fall_at := 0.0
@@ -31,41 +43,100 @@ func _ready() -> void:
 	add_child(arena)
 	camera.fov = 42.0
 	add_child(camera)
+	add_child(session)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	hud.camera = camera
 	layer.add_child(hud)
+	menu.player_name = session.my_name
 	layer.add_child(menu)
 	menu.fight_chosen.connect(start)
 	menu.resumed.connect(_resume)
+	menu.left.connect(_leave)
+	menu.name_changed.connect(session.save_name)
+	menu.host_pressed.connect(func() -> void:
+		menu.message("CONNECTING", "Opening a room...")
+		session.host())
+	menu.join_pressed.connect(func(code: String) -> void:
+		menu.message("CONNECTING", "Joining " + code + "...")
+		session.join(code))
+	menu.lobby_pressed.connect(func() -> void:
+		session.to_lobby()
+		_show_lobby())
 	menu.setting_changed.connect(func(id: String, on: bool) -> void:
 		if id == "intent": hud.show_intent = on
 		if id == "slowmo": slowmo.enabled = on)
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--demo="): _demo = int(arg.get_slice("=", 1))
-		if arg.begins_with("--shots="): _shots = arg.get_slice("=", 1)
-	_load_fight(0)
+	session.lobby_changed.connect(func() -> void:
+		if not running and ending < 0.0: _show_lobby())
+	session.sent_to_lobby.connect(_show_lobby)
+	session.ended.connect(func(reason: String) -> void:
+		_stop_fight()
+		menu.message("DISCONNECTED", reason))
+	session.fight_started.connect(_join_fight)
+	session.snapshot.connect(func(stamp: int, time: float, fighters: Array, ack: int, own: Array, events: Array) -> void:
+		if client and stamp == _stamp: client.receive(time, fighters, ack, own, events))
+	session.rejoined.connect(func(peer: int) -> void:
+		if running: session.relay.send(peer, ["start", fight_index, _roster_now, session.players[peer].fighter, _stamp]))
+	_build(roster(0, ["You"]), 1)
 	menu.title()
-	if _demo >= 0:
-		if _shots != "":
-			await get_tree().create_timer(0.6).timeout
-			await _capture("menu")
-		start(_demo)
-		bot = PlayerBot.new(me, 0.8, 4)
+	_read_arguments()
 
 
-func _load_fight(index: int) -> void:
+func _show_lobby() -> void:
+	_stop_fight()
+	menu.lobby(session.code, session.lobby, session.hosting())
+
+
+func _stop_fight() -> void:
+	running = false
+	ending = -1.0
+	client = null
+	slowmo.reset()
+
+
+func _leave() -> void:
+	session.leave()
+	_stop_fight()
+	menu.title()
+
+
+## Everyone in a fight, as plain data that can be sent to other players.
+static func roster(index: int, names: Array) -> Array:
+	var fight: Dictionary = DB.fights()[index]
+	var out: Array = []
+	for i in names.size():
+		out.append({"kind": "player", "team": 1, "pos": Vector2(START_X[i], 5.0 + absf(START_X[i]) * 0.2), "yaw": 0.0,
+			"name": names[i], "cloth": Session.CLOTHS[i], "health": 1.0})
+	var foes: Array = fight.enemies + fight.extra.slice(0, names.size() - 1)
+	var health := 1.0 + float(fight.get("health_per_player", 0.0)) * (names.size() - 1)
+	for i in foes.size():
+		out.append({"kind": foes[i], "team": 2, "pos": Vector2(i * 2.6 - (foes.size() - 1) * 1.3, -4), "yaw": PI,
+			"name": "", "cloth": "", "health": health})
+	return out
+
+
+static func make_sim(people: Array) -> CombatSim:
+	var made := CombatSim.new()
+	var heroes := 0
+	for r: Dictionary in people:
+		var f := made.add(r.kind, r.team, r.pos, r.yaw)
+		f.def.health *= float(r.health)
+		f.health = f.max_health()
+		if r.name != "": f.def.name = r.name
+		if r.cloth != "": f.def.look.cloth = r.cloth
+		if r.team == 1: heroes += 1
+	made.max_attackers = 1 + floori(heroes / 2.0)
+	return made
+
+
+func _build(people: Array, my_id: int) -> void:
 	for v: Node in views.values(): v.queue_free()
 	views.clear()
 	brains.clear()
 	arena.clear_stains()
-	fight_index = index
-	sim = CombatSim.new()
-	me = sim.add("player", 1, Vector2(0, 5))
-	var foes: Array = DB.fights()[index].enemies
-	for i in foes.size():
-		var e := sim.add(foes[i], 2, Vector2(i * 3.0 - (foes.size() - 1) * 1.5, -4), PI)
-		brains[e.id] = Brain.new(e, randi())
+	_roster_now = people
+	sim = make_sim(people)
+	me = sim.by_id(my_id)
 	for f in sim.fighters:
 		var v := FighterView.new()
 		add_child(v)
@@ -73,52 +144,130 @@ func _load_fight(index: int) -> void:
 		views[f.id] = v
 	hud.sim = sim
 	hud.me = me
+	hud.note = ""
 	local.locked = null
 	ending = -1.0
 	_spotlight = null
 	slowmo.reset()
+	slowmo.online = session.online()
 	stats = {"parries": 0, "dodges": 0, "taken": 0.0, "dealt": 0.0}
 
 
+## Solo, or as host.
 func start(index: int) -> void:
-	_load_fight(index)
+	client = null
+	fight_index = index
+	var names: Array = [session.my_name if session.online() else "You"]
+	var peers: Array = session.gather() if session.hosting() else []
+	for peer: int in peers: names.append(session.players[peer].name)
+	_build(roster(index, names), 1)
+	_peer_fighter.clear()
+	for i in peers.size():
+		_peer_fighter[peers[i]] = i + 2
+		sim.by_id(i + 2).remote = true
+	for f in sim.fighters:
+		if f.team == 2: brains[f.id] = Brain.new(f, randi())
+	_stamp = randi()
+	_outbox.clear()
+	if session.hosting():
+		session.stamp_now = _stamp
+		session.begin_fight(index, _roster_now, _peer_fighter, _stamp)
+	_begin()
+
+
+func _join_fight(index: int, people: Array, my_id: int, stamp: int) -> void:
+	fight_index = index
+	_stamp = stamp
+	_build(people, my_id)
+	client = ClientView.new()
+	client.setup(sim, me)
+	_begin()
+
+
+func _begin() -> void:
 	running = true
 	menu.hide()
+	if _demo >= 0: bot = PlayerBot.new(me, 0.85, 4 + me.id)
 
 
 func _resume() -> void:
 	running = true
+	menu.paused = false
 	menu.hide()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and ending < 0.0:
-		if running:
-			running = false
-			slowmo.reset()
-			menu.pause()
-		elif menu.paused: _resume()
-	elif running: local.handle(event, me, sim)
+		if menu.visible and menu.paused: _resume()
+		elif running:
+			if not session.online():
+				running = false
+				slowmo.reset()
+			menu.pause(session.online())
+	elif running and not menu.visible: local.handle(event, me, sim)
+
+
+func _my_input(delta: float) -> FighterInput:
+	if ending >= 0.0 or not me.alive(): return FighterInput.new()
+	if bot: return bot.think(delta, sim)
+	if menu.visible:
+		var still := FighterInput.new()
+		still.yaw = me.yaw
+		return still
+	return local.read(me, sim, camera)
 
 
 func _physics_process(delta: float) -> void:
 	if not running: return
-	var inputs := {}
-	for id: int in brains: inputs[id] = brains[id].think(delta, sim)
-	if ending < 0.0 and me.alive():
-		inputs[me.id] = bot.think(delta, sim) if bot else local.read(me, sim, camera)
-	sim.step(delta, inputs)
-	for e in sim.take_events(): _show(e)
+	if client: _follow_host(delta)
+	else: _run_fight(delta)
+	hud.note = "You have fallen. Your companions fight on." if not me.alive() and ending < 0.0 and sim.winner() == 0 else ""
 	if ending < 0.0 and sim.winner() != 0:
 		ending = 0.0
 		arena.excite(1.0)
-		if sim.winner() == me.team: views[me.id].victorious = true
+		for f in sim.fighters:
+			if f.alive() and f.team == me.team: views[f.id].victorious = true
 	if ending >= 0.0:
 		ending += delta
 		if ending > 2.4:
 			running = false
-			menu.result(me.alive(), fight_index, "Time %d s     Damage dealt %d     Damage taken %d     Perfect parries %d     Perfect dodges %d" % [
-				sim.time - 2.4, stats.dealt, stats.taken, stats.parries, stats.dodges])
+			slowmo.reset()
+			menu.result(sim.winner() == me.team, fight_index, "Damage dealt %d     Damage taken %d     Perfect parries %d     Perfect dodges %d" % [
+				stats.dealt, stats.taken, stats.parries, stats.dodges], session.role)
+
+
+func _run_fight(delta: float) -> void:
+	var inputs := {me.id: _my_input(delta)}
+	for id: int in brains: inputs[id] = brains[id].think(delta, sim)
+	# A returning player gets a new peer number but keeps their fighter.
+	for peer: int in session.players:
+		var id: int = session.players[peer].fighter
+		if id == 0: continue
+		var f := sim.by_id(id)
+		inputs[id] = session.next_input(peer)
+		if ending >= 0.0: inputs[id] = FighterInput.new()
+		f.view_time = clampf(session.players[peer].view, sim.time - CombatSim.MAX_LAG, sim.time)
+	sim.step(delta, inputs)
+	var events := sim.take_events()
+	for e in events: _show(e)
+	if not session.hosting(): return
+	_outbox.append_array(events)
+	_tick += 1
+	if _tick % SNAP_EVERY != 0: return
+	var everyone: Array = sim.fighters.map(func(f: Fighter) -> Array: return f.values())
+	for peer: int in session.players:
+		var p: Dictionary = session.players[peer]
+		if p.online and int(p.fighter) != 0:
+			session.send_snapshot(peer, _stamp, sim.time, everyone, sim.by_id(p.fighter).values(true), _outbox)
+	_outbox.clear()
+
+
+func _follow_host(delta: float) -> void:
+	for e: Dictionary in client.advance(delta): _show(e)
+	sim.time = client.time
+	if client.latest <= 0.0: return
+	var input := _my_input(delta)
+	session.send_input(_stamp, client.act(delta, input), client.time, input)
 
 
 func _show(e: Dictionary) -> void:
@@ -126,6 +275,7 @@ func _show(e: Dictionary) -> void:
 	var from := sim.by_id(e.from)
 	var view: FighterView = views[e.who]
 	var mine := who == me
+	var by_me := from == me
 	var out := Vector3.UP
 	var contact := Vector3(who.pos.x, 1.2, who.pos.y)
 	if from:
@@ -135,7 +285,8 @@ func _show(e: Dictionary) -> void:
 	match e.type:
 		"hit":
 			var big: bool = e.heavy
-			stats["taken" if mine else "dealt"] += e.amount
+			if mine: stats.taken += e.amount
+			elif by_me: stats.dealt += e.amount
 			view.rig.flash(Color(1, 0.9, 0.8) if not mine else Color(1, 0.2, 0.1))
 			view.punch(Vector2(out.x, out.z), 2.0 if big else 1.0)
 			_stop(e, 0.09 if big else 0.04)
@@ -145,7 +296,7 @@ func _show(e: Dictionary) -> void:
 				arena.stain(who.pos + Vector2(out.x, out.z) * randf_range(0.2, 1.0), randf_range(0.1, 0.32 if big else 0.2))
 			Fx.burst(self, Vector3(who.pos.x, 0.1, who.pos.y), out, 8, 0.05, Color("c9a26b"), 2.2, 0.5)
 			hud.say(("CRITICAL %d" if e.crit else "%d") % e.amount, who.pos, Hud.GOLD if e.crit else (Color("ff6a55") if mine else Hud.PARCHMENT), 34 if e.crit else 24)
-			if e.crit and not mine: _cinematic(who, 0.2, 0.22, 0.25)
+			if e.crit and by_me: _cinematic(who, 0.2, 0.22, 0.25)
 			if mine: hud.hurt()
 			arena.excite(0.25 if big else 0.08)
 		"block":
@@ -177,8 +328,10 @@ func _show(e: Dictionary) -> void:
 			arena.excite(0.3)
 		"death":
 			_shake = 0.3
-			var last := sim.winner() != 0
-			_cinematic(who, 0.1 if last else 0.2, 0.85 if last else 0.3, 0.5 if last else 0.25, true)
+			var foes := sim.fighters.filter(func(f: Fighter) -> bool: return f.team == who.team and f.alive() and f != who)
+			var last: bool = foes.is_empty()
+			if last: _cinematic(who, 0.1, 0.85, 0.5, true)
+			elif by_me: _cinematic(who, 0.2, 0.3, 0.25, not session.online())
 			arena.excite(0.7)
 			if menu.settings.blood: arena.stain(who.pos, 0.55)
 
@@ -197,13 +350,17 @@ func _process(delta: float) -> void:
 	delta /= maxf(Engine.time_scale, 0.01)   # camera and shake run on real time
 	if running: slowmo.update(delta)
 	hud.locked = local.locked
-	hud.visible = not menu.visible or ending >= 0.0
-	var at: Vector3 = views[me.id].position
-	var foe := sim.nearest_enemy(me)
+	hud.visible = not menu.visible or ending >= 0.0 or menu.paused
+	var eyes := me
+	if not me.alive() and sim.winner() == 0:   # watch a companion
+		for f in sim.fighters:
+			if f.team == me.team and f.alive(): eyes = f
+	var at: Vector3 = views[eyes.id].position
+	var foe := sim.nearest_enemy(eyes)
 	if foe:
 		var gap: Vector3 = views[foe.id].position - at
 		at += gap.limit_length(6.0) * 0.3
-	if _spotlight: at = at.lerp(views[_spotlight.id].position.lerp(views[me.id].position, 0.35), slowmo.punch)
+	if _spotlight: at = at.lerp(views[_spotlight.id].position.lerp(views[eyes.id].position, 0.35), slowmo.punch)
 	camera.fov = lerpf(42.0, 29.0, slowmo.punch)
 	_focus = _focus.lerp(at, 1.0 - exp(-9.0 * delta))
 	_shake = move_toward(_shake, 0.0, delta * 0.9)
@@ -211,6 +368,38 @@ func _process(delta: float) -> void:
 	camera.position = _focus + Vector3(0, 8.4, 7.8) + jolt
 	camera.look_at(_focus + Vector3(0, 0.7, 0) + jolt)
 	if _demo >= 0: _demo_step()
+
+
+func _read_arguments() -> void:
+	var hosting := false
+	var code_file := ""
+	var join := ""
+	for arg in OS.get_cmdline_user_args():
+		var value := arg.get_slice("=", 1)
+		if arg.begins_with("--demo="): _demo = int(value)
+		if arg.begins_with("--shots="): _shots = value
+		if arg.begins_with("--drop="): _demo_drop = float(value)
+		if arg.begins_with("--codefile="): code_file = value
+		if arg.begins_with("--join="): join = value
+		if arg.begins_with("--host="):
+			hosting = true
+			_demo_players = int(value)
+	if _demo < 0: return
+	if hosting:
+		session.host()
+		while session.code == "" or session.lobby.is_empty(): await get_tree().process_frame
+		var out := FileAccess.open(code_file, FileAccess.WRITE)
+		out.store_string(session.code)
+		out.close()
+		while session.lobby.size() < _demo_players: await get_tree().process_frame
+		await get_tree().create_timer(0.4).timeout
+		if _shots != "": await _capture("lobby")
+		start(_demo)
+	elif join != "": session.join(join)
+	else:
+		await get_tree().create_timer(0.6).timeout
+		if _shots != "": await _capture("menu")
+		start(_demo)
 
 
 func _demo_step() -> void:
@@ -223,10 +412,20 @@ func _demo_step() -> void:
 	if _shots != "" and slowmo.punch > 0.55 and Time.get_ticks_msec() > _slow_at:
 		_slow_at = Time.get_ticks_msec() + 110
 		_capture("slow%d_%06.3f" % [_demo, sim.time])
+	if _demo_drop > 0.0 and client and client.time > _demo_drop:   # test: lose the connection and come back
+		_demo_drop = -1.0
+		var code := session.code
+		session.leave()
+		_stop_fight()
+		await get_tree().create_timer(0.5).timeout
+		session.join(code)
+		print("reconnecting")
 	if not running and ending > 2.4:
 		_demo = -1
 		if _shots != "": await _capture("result")
-		print("demo finished: won=%s time=%.1f fps=%d" % [me.alive(), sim.time, Engine.get_frames_per_second()])
+		print("demo finished: won=%s alive=%s time=%.1f dealt=%d taken=%d parries=%d dodges=%d fighters=%d" % [
+			sim.winner() == me.team, me.alive(), sim.time, stats.dealt, stats.taken, stats.parries, stats.dodges, sim.fighters.size()])
+		await get_tree().create_timer(2.0).timeout
 		get_tree().quit()
 
 

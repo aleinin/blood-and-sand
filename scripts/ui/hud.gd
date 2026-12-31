@@ -11,6 +11,7 @@ var me: Fighter
 var camera: Camera3D
 var locked: Fighter
 var show_intent := true
+var note := ""
 var _words: Array = []
 var _lag: Dictionary = {}
 var _hurt := 0.0
@@ -47,6 +48,8 @@ func _draw() -> void:
 		for i in 5:
 			draw_rect(Rect2(Vector2.ONE * i * 9.0, size - Vector2.ONE * i * 18.0), Color(0.6, 0.04, 0.02, _hurt * 0.3), false, 18.0)
 	_player_panel()
+	_team_list()
+	if note != "": _text(note, Vector2(size.x * 0.5, 120), 26, PARCHMENT, HORIZONTAL_ALIGNMENT_CENTER)
 	for f in sim.fighters:
 		if f != me and f.alive(): _enemy(f)
 	for w: Dictionary in _words:
@@ -92,6 +95,9 @@ func _player_panel() -> void:
 
 
 func _enemy(f: Fighter) -> void:
+	if f.team == me.team:
+		_ally(f)
+		return
 	var h: float = f.def.look.height
 	var p := camera.unproject_position(Vector3(f.pos.x, 2.05 * h + 0.2, f.pos.y))
 	var boss := f.def.has("phase_at")
@@ -109,6 +115,21 @@ func _enemy(f: Fighter) -> void:
 	if f.state == Fighter.State.BROKEN:
 		_text("BROKEN: STRIKE!", p - Vector2(0, 14), 20, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	elif show_intent and f.attack_phase() == 0: _intent(f, p - Vector2(0, 34))
+
+
+func _ally(f: Fighter) -> void:
+	var p := camera.unproject_position(Vector3(f.pos.x, 2.3, f.pos.y))
+	_text(f.def.name, p - Vector2(0, 6), 16, Color("a9d6a0"), HORIZONTAL_ALIGNMENT_CENTER)
+	_bar(Rect2(p - Vector2(34, 0), Vector2(68, 6)), f.health / f.max_health(), Color("5f9a4e"))
+
+
+func _team_list() -> void:
+	var y := size.y - 190.0
+	for f in sim.fighters:
+		if f == me or f.team != me.team: continue
+		_text(f.def.name if f.alive() else f.def.name + " (fallen)", Vector2(36, y - 5), 15, PARCHMENT if f.alive() else Color("b0604f"))
+		_bar(Rect2(36, y, 200, 8), f.health / f.max_health(), Color("a3221c"))
+		y -= 34.0
 
 
 ## Shape and colour both carry the meaning. The ring closes exactly when the blow lands.

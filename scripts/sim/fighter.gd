@@ -23,6 +23,12 @@ const COUNTER_TIME := 1.5
 const SNAPSHOT := ["pos", "vel", "yaw", "state", "state_time", "attack_id", "attack_serial", "health", "stamina",
 	"posture", "exhausted", "stun", "counter", "enraged", "dodge_dir", "speed_scale"]
 
+## Extra state only the owning player needs, for prediction.
+const PRIVATE := ["cooldowns", "_buffer", "_buffer_time", "_regen_delay", "_posture_delay", "_since_block",
+	"_parry_armed", "_staggers", "_stagger_reset", "_immune"]
+
+var remote := false     ## host only: controlled over the network
+var view_time := 0.0    ## host only: the moment in the fight this player is currently seeing
 var id := 0
 var team := 0
 var kind := ""
@@ -66,7 +72,7 @@ func setup(p_kind: String, p_id: int, p_team: int, p_pos: Vector2, p_yaw: float)
 	pos = p_pos
 	prev_pos = p_pos
 	yaw = p_yaw
-	def = DB.fighter(kind)
+	def = DB.fighter(kind).duplicate(true)
 	health = max_health()
 	stamina = max_stamina()
 	return self
@@ -97,6 +103,21 @@ func snapshot() -> Dictionary:
 func apply_snapshot(data: Dictionary) -> void:
 	prev_pos = pos
 	for key: String in SNAPSHOT: set(key, data[key])
+	attack = DB.attack(attack_id)
+
+
+func values(private := false) -> Array:
+	var out: Array = SNAPSHOT.map(func(key: String) -> Variant: return get(key))
+	if private: out.append_array(PRIVATE.map(func(key: String) -> Variant: return get(key)))
+	return out
+
+
+func set_values(from: Array) -> void:
+	for i in SNAPSHOT.size(): set(SNAPSHOT[i], from[i])
+	if from.size() > SNAPSHOT.size():
+		for i in PRIVATE.size():
+			var v: Variant = from[SNAPSHOT.size() + i]
+			set(PRIVATE[i], v.duplicate() if v is Dictionary else v)
 	attack = DB.attack(attack_id)
 
 
@@ -273,9 +294,8 @@ func _start_attack(next: String, sim: CombatSim) -> void:
 
 
 ## Resolve a weapon that has physically reached this fighter.
-func receive(from: Fighter, sim: CombatSim) -> void:
+func receive(from: Fighter, sim: CombatSim, atk: Dictionary = from.attack) -> void:
 	if state == State.DEAD: return
-	var atk := from.attack
 	var toward := (from.pos - pos).normalized()
 	if state == State.DOWN: return
 	if state == State.DODGE and state_time <= DODGE_IFRAMES:

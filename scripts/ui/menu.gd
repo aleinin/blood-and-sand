@@ -4,6 +4,11 @@ extends Control
 
 signal fight_chosen(index: int)
 signal resumed
+signal host_pressed
+signal join_pressed(code: String)
+signal lobby_pressed
+signal left
+signal name_changed(value: String)
 signal setting_changed(id: String, on: bool)
 
 const CONTROLS := "WASD move     Mouse aim     Shift sprint     Space dodge\nLeft click attack (hold to charge)     Right click block (tap just before a hit to parry)\nQ shield bash     E shield charge     F kick (breaks blocks)     Middle click lock on"
@@ -11,6 +16,7 @@ const LEGEND := "White circle: block, parry or dodge.   Yellow triangle: heavy, 
 
 var settings := {"shake": true, "blood": true, "intent": true, "slowmo": true}
 var paused := false
+var player_name := "Gladiator"
 var _box: VBoxContainer
 
 
@@ -45,10 +51,21 @@ func _label(text: String, px: int, color: Color) -> void:
 	_box.add_child(l)
 
 
-func _button(text: String, action: Callable) -> Button:
+func _field(parent: Node, hint: String, value: String, longest: int, width: float) -> LineEdit:
+	var e := LineEdit.new()
+	e.placeholder_text = hint
+	e.text = value
+	e.max_length = longest
+	e.custom_minimum_size = Vector2(width, 46)
+	e.add_theme_font_size_override("font_size", 20)
+	parent.add_child(e)
+	return e
+
+
+func _button(text: String, action: Callable, parent: Node = null, width := 480.0) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(480, 46)
+	b.custom_minimum_size = Vector2(width, 46)
 	b.size_flags_horizontal = SIZE_SHRINK_CENTER
 	b.add_theme_font_size_override("font_size", 20)
 	for look: Array in [["normal", "4a1512"], ["hover", "7d1f19"], ["pressed", "320e0c"], ["focus", "7d1f19"]]:
@@ -60,7 +77,7 @@ func _button(text: String, action: Callable) -> Button:
 		s.content_margin_right = 18
 		b.add_theme_stylebox_override(look[0], s)
 	b.pressed.connect(action)
-	_box.add_child(b)
+	(parent if parent else _box).add_child(b)
 	return b
 
 
@@ -81,15 +98,49 @@ func _fights() -> void:
 
 
 func title() -> void:
-	_open("BLOOD AND SAND", Hud.GOLD, "Combat prototype")
+	_open("BLOOD AND SAND", Hud.GOLD, "Play alone")
 	_fights()
+	_label("Play together (2 to 4 players)", 19, Hud.PARCHMENT)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	_box.add_child(row)
+	var who := _field(row, "Your name", player_name, 14, 200)
+	who.text_changed.connect(func(t: String) -> void:
+		player_name = t
+		name_changed.emit(t))
+	_button("Host a game", func() -> void: host_pressed.emit(), row, 170)
+	var code := _field(row, "Code", "", 5, 110)
+	code.text_changed.connect(func(t: String) -> void:
+		var at := code.caret_column
+		code.text = t.to_upper()
+		code.caret_column = at)
+	var go := func() -> void:
+		if code.text.strip_edges().length() == 5: join_pressed.emit(code.text)
+	code.text_submitted.connect(func(_t: String) -> void: go.call())
+	_button("Join", go, row, 110)
 	_label(CONTROLS, 16, Hud.PARCHMENT)
 	_label(LEGEND, 16, Hud.PARCHMENT)
 	_button("Quit", get_tree().quit)
 
 
-func pause() -> void:
-	_open("PAUSED", Hud.GOLD, "")
+func message(title_text: String, text: String) -> void:
+	_open(title_text, Hud.GOLD, text)
+	_button("Main menu", func() -> void: left.emit())
+
+
+func lobby(code: String, people: Array, hosting: bool) -> void:
+	_open("CODE: " + code, Hud.GOLD, "Friends pick Join on the main menu and type this code." if hosting else "Waiting for the host to pick a fight.")
+	for p: Variant in people:
+		if p is Dictionary: _label(str(p.get("name", "?")) + ("" if p.get("online", true) else " (reconnecting)"), 22, Color("a9d6a0"))
+	if hosting:
+		_button("Copy code", func() -> void: DisplayServer.clipboard_set(code))
+		_fights()
+	_button("Leave", func() -> void: left.emit())
+
+
+func pause(online := false) -> void:
+	_open("MENU" if online else "PAUSED", Hud.GOLD, "The fight goes on while this is open." if online else "")
 	paused = true
 	_button("Resume", func() -> void: resumed.emit())
 	for row: Array in [["shake", "Camera shake"], ["slowmo", "Slow motion"], ["blood", "Blood"], ["intent", "Attack warning symbols"]]:
@@ -102,12 +153,17 @@ func pause() -> void:
 			setting_changed.emit(row[0], on))
 		_box.add_child(c)
 	_label(CONTROLS, 16, Hud.PARCHMENT)
-	_button("Leave fight", title)
+	_button("Leave game" if online else "Leave fight", func() -> void: left.emit())
 
 
-func result(won: bool, index: int, stats: String) -> void:
+func result(won: bool, index: int, stats: String, role := 0) -> void:
 	_open("VICTORY" if won else "YOU HAVE FALLEN", Hud.GOLD if won else Color("c23a2c"), stats)
+	if role == 2:
+		_label("Waiting for the host to pick the next fight.", 19, Hud.PARCHMENT)
+		_button("Leave game", func() -> void: left.emit())
+		return
 	if won and index + 1 < DB.fights().size():
 		_button("Next fight: " + DB.fights()[index + 1].title, func() -> void: fight_chosen.emit(index + 1))
 	_button("Fight again", func() -> void: fight_chosen.emit(index))
-	_button("Main menu", title)
+	if role == 1: _button("Back to lobby", func() -> void: lobby_pressed.emit())
+	else: _button("Main menu", func() -> void: left.emit())

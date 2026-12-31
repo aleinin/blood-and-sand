@@ -1,5 +1,5 @@
 [
-  {"id": "first_blood", "title": "First Blood", "blurb": "One nervous recruit. Learn the pattern.", "enemies": ["tiro"]},
-  {"id": "pair", "title": "Two from the Cells", "blurb": "One steady, one quick. Watch your flanks.", "enemies": ["tiro", "quick"]},
-  {"id": "bull", "title": "The Bull of Capua", "blurb": "Dodge the red attacks. Punish the misses.", "enemies": ["bull"]}
+  {"id": "first_blood", "title": "First Blood", "blurb": "One nervous recruit. Learn the pattern.", "enemies": ["tiro"], "extra": ["tiro", "quick", "tiro"]},
+  {"id": "pair", "title": "Two from the Cells", "blurb": "One steady, one quick. Watch your flanks.", "enemies": ["tiro", "quick"], "extra": ["tiro", "quick", "tiro"]},
+  {"id": "bull", "title": "The Bull of Capua", "blurb": "Dodge the red attacks. Punish the misses.", "enemies": ["bull"], "extra": [], "health_per_player": 0.75}
 ]

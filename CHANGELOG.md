@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+- Online co-op for up to 4 players with join codes, reconnection and spectating after death.
+- Fights scale with the number of players.
+- Windows download built automatically by GitHub.
+
 ## 0.2.0
 Designer feedback, round 1.
 - Faster movement, attacks, dodges and enemies; actions flow into each other sooner.

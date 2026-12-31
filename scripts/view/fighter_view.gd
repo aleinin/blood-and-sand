@@ -10,6 +10,7 @@ var hold := 0.0        ## local hit-stop, never touches the simulation
 var victorious := false
 var _tilt: Node3D
 var _push := Vector3.ZERO
+var _pushed_at := -9.0
 var _lean := Vector2.ZERO
 var _flip := 1.0          ## progress of the current acrobatic dodge
 var _flip_kind := ""
@@ -61,6 +62,7 @@ func hit_stop(time: float, shake := 0.0) -> void:
 
 ## A blow landed. dir is the world direction it travels in.
 func punch(dir: Vector2, power: float) -> void:
+	_pushed_at = Time.get_ticks_msec() / 1000.0
 	_push = Vector3(dir.x, 0.16 + power * 0.07, dir.y) * (2.6 + power * 2.0)
 	rig.jolt(Vector3(dir.x, 0, dir.y).rotated(Vector3.UP, -_yaw), power * 2.2)
 
@@ -89,13 +91,14 @@ func _animate(delta: float) -> void:
 		if rig.ragdoll == null:
 			_flip = 1.0
 			_tilt.transform = Transform3D.IDENTITY
+			if Time.get_ticks_msec() / 1000.0 - _pushed_at > 0.25: _push = Vector3(f.vel.x, 1.8, f.vel.y)   # online, the fall can arrive before the hit
 			rig.fall(_push)
 		rig.step_ragdoll(delta, f.pos, 0.0 if f.state == Fighter.State.DEAD else 2.5)
 		return
 	if rig.ragdoll: rig.rise()
 	var target: Dictionary = Poses.GUARD
 	var damping := 0.62
-	var now := f.state_time + Engine.get_physics_interpolation_fraction() / Engine.physics_ticks_per_second
+	var now := f.state_time + Engine.get_physics_interpolation_fraction() * Engine.time_scale / Engine.physics_ticks_per_second
 	var snap := false
 	var rate := 14.0
 	var spin := 0.0

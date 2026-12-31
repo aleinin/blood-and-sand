@@ -1,0 +1,24 @@
+[Unit]
+Description=Blood and Sand multiplayer relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/blood-and-sand-relay/relay.py --port 7777
+DynamicUser=yes
+Restart=on-failure
+RestartSec=3
+MemoryMax=64M
+CPUQuota=50%
+TasksMax=16
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+OOMScoreAdjust=800
+
+[Install]
+WantedBy=multi-user.target

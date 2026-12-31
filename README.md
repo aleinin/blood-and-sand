@@ -3,6 +3,11 @@
 A real-time gladiator action roguelite for Windows, built in Godot 4.8. Current state: **combat prototype**.
 
 ## Play
+Download the latest Windows build from the [Releases page](https://github.com/aleinin/blood-and-sand/releases), unzip it and run it.
+
+**Together (2-4 players):** one person hosts and shares the five-letter code, and the others join with it. The host's PC runs the fight, so if the host leaves, the game ends. Anyone else can drop and rejoin with the same code.
+
+## Run from source
 1. Install Godot 4.8 (`winget install GodotEngine.GodotEngine`).
 2. Open `project.godot` and press F5, or run `godot --path .` in this folder.
 
@@ -31,6 +36,11 @@ Add `-- --only=rules` (or `first_blood`, `pair`, `bull`) to run one part of the 
 The last command has a bot play fight 2 and saves screenshots.
 
 To run every part at once in Git Bash: `./run_checks.sh <path to the Godot console exe>`. To render the dodges and a knockdown in stages: `godot --path . --script res://tests/pose_sheet.gd -- <folder>`.
+
+Online tests: `tests/net_test.sh <Godot console exe> <players> <fight> <delay ms>` plays a full fight between separate copies of the game.
+
+## Release
+Update `RELEASE_NOTES.md` and the version in `project.godot`, then push a tag such as `v0.3.0`. GitHub builds and publishes the download. If network messages change, raise `VERSION` in `scripts/net/session.gd`.
 
 ## Add content
 Edit the JSON in `data/`: `attacks.json` (timing, reach, damage), `fighters.json` (stats, look, AI patterns), `fights.json` (encounters).
