@@ -6,9 +6,19 @@ Wins out of 30, at skill 0 / 0.6 / 0.95 (length at 0.95):
 
 | Fight | Sword and shield | Dual swords | Trident and net |
 |---|---|---|---|
-| First Blood | 29 / 30 / 30 (17 s) | 27 / 30 / 30 (15 s) | 29 / 30 / 30 (21 s) |
-| Two from the Cells | 0 / 29 / 30 (29 s) | 0 / 30 / 30 (24 s) | 0 / 29 / 30 (25 s) |
-| The Bull of Capua | 0 / 12 / 30 (59 s) | 0 / 5 / 30 (50 s) | 0 / 7 / 29 (58 s) |
+| First Blood | 30 / 30 / 30 (19 s) | 29 / 30 / 30 (14 s) | 18 / 30 / 30 (27 s) |
+| Two from the Cells | 1 / 30 / 30 (29 s) | 0 / 30 / 30 (23 s) | 0 / 27 / 30 (28 s) |
+| The Bull of Capua | 0 / 20 / 30 (68 s) | 0 / 7 / 29 (45 s) | 0 / 11 / 30 (72 s) |
+
+The beginner bot attacks a lot, misses a quarter of warnings and blocks late without timing. Wins out of 30:
+
+| Fight | Sword and shield | Dual swords | Trident and net |
+|---|---|---|---|
+| First Blood | 30 | 30 | 30 |
+| Two from the Cells | 29 | 25 | 18 |
+| The Bull of Capua | 9 | 0 | 0 |
+
+None of these include slot machine rewards, which make later fights easier.
 
 ## Co-op
 Wins out of 16, mixed weapons, every bot at skill 0.6.
@@ -17,7 +27,7 @@ Wins out of 16, mixed weapons, every bot at skill 0.6.
 |---|---|---|
 | First Blood | 16 | 16 |
 | Two from the Cells | 16 | 16 |
-| The Bull of Capua | 14 | 16 |
+| The Bull of Capua | 15 | 16 |
 
 Four-player fights are probably too easy now that everyone has abilities; check with people before raising enemy numbers.
 

@@ -8,11 +8,14 @@ signal rejoined(peer: int)
 signal fight_started(index: int, roster: Array, my_id: int, stamp: int)
 signal snapshot(stamp: int, time: float, fighters: Array, ack: int, own: Array, events: Array)
 signal sent_to_lobby
+signal slots(offers: Array)      ## client: my slot machine result
+signal picks_changed
 signal go(stamp: int, count: float)   ## everyone has loaded: start after this many seconds
 
 enum Role { NONE, HOST, CLIENT }
 
-const VERSION := 2
+const VERSION := 3
+const CHOICE_TIME := 45.0   ## after this, the host picks for anyone who has not
 const WANTS := ["", "light", "dodge", "a1", "a2", "a3", "ult"]
 const CLOTHS := ["8f1d1d", "1f4a7a", "5d7a24", "6a2f7d"]
 
@@ -151,6 +154,39 @@ func still_loading() -> Array:
 	return out
 
 
+func clear_boons() -> void:
+	for p: Dictionary in players.values():
+		p.boons = []
+		p.offers = []
+
+
+## Host: spin a machine for everyone who was in the fight.
+func offer_all(rng: RandomNumberGenerator) -> void:
+	_choice_left = CHOICE_TIME
+	for peer: int in players:
+		if int(players[peer].fighter) == 0: continue
+		players[peer].offers = Boons.roll(rng)
+		relay.send(peer, ["slots", players[peer].offers])
+
+
+func choosing() -> Array:
+	return players.values().filter(func(p: Dictionary) -> bool: return p.online and not p.offers.is_empty()).map(func(p: Dictionary) -> String: return p.name)
+
+
+func tick_choices(delta: float) -> void:
+	if choosing().is_empty(): return
+	_choice_left -= delta
+	if _choice_left <= 0.0: settle_choices()
+
+
+func settle_choices() -> void:
+	for p: Dictionary in players.values():
+		if p.offers.is_empty(): continue
+		p.boons.append(Boons.best(p.offers))
+		p.offers = []
+	picks_changed.emit()
+
+
 func send_go(count: float) -> void:
 	for peer: int in players:
 		if int(players[peer].fighter) != 0: relay.send(peer, ["go", stamp_now, count])
@@ -217,12 +253,20 @@ func _host_receive(from: int, m: Array) -> void:
 		else:
 			players[from] = {"name": clean_name(m[2]), "token": str(m[3]).left(64), "online": true, "fighter": 0, "ready": false,
 				"style": m[4] if m[4] is String and m[4] in DB.STYLES else "player",
-				"queue": [], "last": FighterInput.new(), "ack": 0, "view": 0.0}
+				"boons": [], "offers": [], "queue": [], "last": FighterInput.new(), "ack": 0, "view": 0.0}
 		_refresh_lobby()
-		if returning and int(players[from].fighter) != 0: rejoined.emit(from)
+		if returning and int(players[from].fighter) != 0:
+			rejoined.emit(from)
+			if not players[from].offers.is_empty(): relay.send(from, ["slots", players[from].offers])
 	elif m[0] is String and m[0] == "style" and m.size() == 2 and players.has(from):
 		if m[1] is String and m[1] in DB.STYLES: players[from].style = m[1]
 		_refresh_lobby()
+	elif m[0] is String and m[0] == "pick" and m.size() == 2 and players.has(from):
+		var had: Array = players[from].offers
+		if m[1] is int and m[1] >= 0 and m[1] < had.size():
+			players[from].boons.append(had[m[1]])
+			players[from].offers = []
+			picks_changed.emit()
 	elif m[0] is String and m[0] == "ready" and m.size() == 2 and players.has(from):
 		if m[1] is int and m[1] == stamp_now:
 			players[from].ready = true
@@ -232,6 +276,7 @@ func _host_receive(from: int, m: Array) -> void:
 			p.queue.append([m[2], m[3], FighterInput.unpack(m[4])])
 
 
+var _choice_left := 0.0
 var stamp_now := 0   ## id of the current fight, so late packets from the last one are ignored
 
 
@@ -252,4 +297,5 @@ func _client_receive(m: Array) -> void:
 		"start": if m.size() == 5: fight_started.emit(m[1], m[2], m[3], m[4])
 		"snap": if m.size() == 7: snapshot.emit(m[1], m[2], m[3], m[4], m[5], m[6])
 		"go": if m.size() == 3: go.emit(m[1], float(m[2]))
+		"slots": if m.size() == 2 and m[1] is Array and m[1].size() == 3 and m[1].all(Boons.valid): slots.emit(m[1])
 		"back": sent_to_lobby.emit()

@@ -24,13 +24,15 @@ Download the latest Windows build from the [Releases page](https://github.com/al
 | Middle click, wheel | Lock on, switch target |
 | Esc | Pause and options |
 
+**After each fight you win**, pull the slot machine: three reels, each with a common, rare, epic or legendary effect. Keep one. Effects last for the whole run, and beating the Bull lets you go again against tougher foes.
+
 Warning symbols: white circle = block, parry or dodge; yellow triangle = heavy, wrecks your guard; red cross = unblockable, dodge it; blue square = braced, so hits will not stagger them and it is their turn.
 
 | Weapon | Q | E | F | R |
 |---|---|---|---|---|
 | Sword and shield | Shield bash | Shield charge | Spartan kick | Wrath of Capua |
 | Dual swords | Twin fang | Whirling blades | Viper step | Hundred cuts |
-| Trident and net | Net throw | Harpoon | Reaping sweep | Neptune's wrath |
+| Trident and net | Net throw | Impale | Reaping sweep | Neptune's wrath |
 
 ## Test
 ```
@@ -50,7 +52,7 @@ Online tests: `tests/net_test.sh <Godot console exe> <players> <fight> <delay ms
 Update `RELEASE_NOTES.md` and the version in `project.godot`, then push a tag such as `v0.3.0`. GitHub builds and publishes the download. If network messages change, raise `VERSION` in `scripts/net/session.gd`.
 
 ## Add content
-Edit the JSON in `data/`: `attacks.json` (timing, steps, damage; reach comes from the animation), `fighters.json` (stats, look, AI patterns), `fights.json` (encounters).
+Edit the JSON in `data/`: `attacks.json` (timing, steps, damage; reach comes from the animation), `fighters.json` (stats, look, AI patterns), `fights.json` (encounters), `boons.json` (slot machine effects and odds).
 
 ## Replace the generated art
 `scripts/view/rig.gd` builds the body from shapes. A real model needs a node with the same surface: `build`, `set_pose`, `plant`, `unwind`, `jolt`, `fall`, `rise`, `step_ragdoll`, `flash`, `glow`, `blades`, `net_bundle`. The hit test follows the poses in `poses.gd` and the weapon lengths in `scripts/sim/blade.gd`, so keep those in step with any new animation (a test compares them).

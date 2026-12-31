@@ -25,7 +25,7 @@ const ULT_MAX := 100.0
 const ULT_GAIN := {"perfect_parry": 22.0, "perfect_dodge": 22.0, "parry": 6.0, "broken": 10.0, "kill": 10.0, "crit": 5.0}
 const ULT_PER_DAMAGE := 0.07
 const SNAPSHOT := ["pos", "vel", "yaw", "state", "state_time", "attack_id", "attack_serial", "health", "stamina",
-	"posture", "exhausted", "stun", "counter", "enraged", "dodge_dir", "speed_scale", "braced"]
+	"posture", "exhausted", "stun", "counter", "enraged", "dodge_dir", "speed_scale", "braced", "held_by"]
 ## Extra state only the owning player needs, for prediction.
 const PRIVATE := ["cooldowns", "ult", "_buffer", "_buffer_time", "_regen_delay", "_posture_delay", "_since_block",
 	"_parry_armed", "_staggers", "_stagger_reset"]
@@ -54,11 +54,19 @@ var stun := 0.0         ## length of the current stagger, fall or snare
 var counter := 0.0      ## counterattack bonus window
 var braced := 0.0       ## seconds left during which hits no longer stagger
 var enraged := false
+var held_by := 0        ## id of the fighter who has me on their spear
 var dodge_dir := Vector2.ZERO
 var speed_scale := 1.0  ## windup multiplier
 var cooldowns: Dictionary = {}
 var hit_ids: Array = []
 
+var boons: Array = []        ## slot machine rewards, [id, rarity]
+var mods: Dictionary = {}    ## their summed strength by id
+var power := 1.0             ## damage multiplier for tougher laps
+var burning := 0.0           ## host only: seconds left on fire
+var _burn := 0.0
+var _burn_from: Fighter
+var _defied := false
 var _buffer := ""
 var _buffer_time := 0.0
 var _regen_delay := 0.0
@@ -88,7 +96,27 @@ func max_posture() -> float: return def.posture
 func alive() -> bool: return state != State.DEAD
 func steady() -> bool: return braced > 0.0
 func forward() -> Vector2: return Vector2(-sin(yaw), -cos(yaw))
-func windup() -> float: return attack.windup * speed_scale
+func windup() -> float: return attack.windup * speed_scale / (1.0 + mod("haste"))
+func mod(key: String) -> float: return mods.get(key, 0.0)
+func cooldown_of(move: String) -> float: return float(DB.attack(move).cooldown) * (1.0 - minf(0.7, mod("cooldown")))
+func heal(amount: float) -> void: if alive(): health = minf(max_health(), health + amount)
+
+
+## Called once, before the fight starts.
+func take_boons(list: Array) -> void:
+	for b: Variant in list:
+		if not Boons.valid(b): continue
+		boons.append(b)
+		mods[b[0]] = mod(b[0]) + Boons.value(b[0], b[1])
+	def.health *= 1.0 + mod("health")
+	def.stamina *= 1.0 + mod("stamina")
+	def.speed *= 1.0 + mod("speed")
+	def.sprint *= 1.0 + mod("speed")
+	health = max_health()
+	stamina = max_stamina()
+	if mod("start") > 0.0: ult = ULT_MAX
+
+
 func body() -> float: return Blade.body_radius(def.look)
 
 
@@ -142,6 +170,7 @@ func step(dt: float, input: FighterInput, sim: CombatSim) -> void:
 		_buffer = input.want
 		_buffer_time = INPUT_BUFFER
 	state_time += dt
+	if burning > 0.0: _smoulder(dt, sim)
 	match state:
 		State.MOVE: _step_move(dt, input, sim)
 		State.BLOCK: _step_block(dt, input, sim)
@@ -171,7 +200,7 @@ func _tick_resources(dt: float) -> void:
 	if _stagger_reset <= 0.0: _staggers = 0
 	_regen_delay -= dt
 	if _regen_delay <= 0.0 and state != State.ATTACK and state != State.CHARGE:
-		stamina = minf(max_stamina(), stamina + (18.0 if state == State.BLOCK else 46.0) * dt)
+		stamina = minf(max_stamina(), stamina + (18.0 if state == State.BLOCK else 46.0) * (1.0 + mod("stamina")) * dt)
 	if exhausted and stamina >= 30.0: exhausted = false
 	_posture_delay -= dt
 	if _posture_delay <= 0.0 and state != State.BROKEN: posture = maxf(0.0, posture - 16.0 * dt)
@@ -187,13 +216,14 @@ func spend(amount: float) -> void:
 
 
 func gain_ult(amount: float) -> void:
-	if def.has("abilities") and not (state == State.ATTACK and attack.ult): ult = minf(ULT_MAX, ult + amount)
+	if def.has("abilities") and not (state == State.ATTACK and attack.ult): ult = minf(ULT_MAX, ult + amount * (1.0 + mod("ult")))
 
 
 func _enter(next: int) -> void:
 	if state == State.BLOCK: _since_block = 0.0
 	state = next
 	state_time = 0.0
+	held_by = 0
 
 
 func _turn(target: float, rate: float, dt: float) -> void:
@@ -235,7 +265,7 @@ func _step_block(dt: float, input: FighterInput, sim: CombatSim) -> void:
 	if not input.block:
 		_enter(State.MOVE)
 		return
-	_walk(dt, input, float(def.speed) * 0.48)
+	_walk(dt, input, float(def.speed) * float(def.get("block_speed", 0.48)))
 
 
 ## Attacks commit: after the first moment there is no steering or stopping, and the body steps into the blow.
@@ -244,8 +274,9 @@ func _step_attack(dt: float, input: FighterInput, sim: CombatSim) -> void:
 	var active: float = attack.active
 	if state_time < w:
 		_turn(input.yaw, float(attack.track) * (1.0 if state_time < w * 0.7 else 0.25), dt)
-		if attack.cancel and state_time < w * COMMIT:
-			if _buffer == "dodge" and _try_dodge(input, sim): return
+		var shield: bool = def.get("guard_cancel", false)   # the shield can come up late in a windup, but never mid-swing
+		if attack.cancel and state_time < w * (0.8 if shield else COMMIT):
+			if _buffer == "dodge" and state_time < w * COMMIT and _try_dodge(input, sim): return
 			if input.block:
 				_start_block()
 				return
@@ -261,9 +292,15 @@ func _step_attack(dt: float, input: FighterInput, sim: CombatSim) -> void:
 			else: sim.sweep(self, state_time - w - dt, state_time - w)
 		return
 	vel = vel.move_toward(Vector2.ZERO, 60.0 * dt)
-	var rec: float = (state_time - w - active) / maxf(attack.recovery, 0.001)
+	var rec: float = (state_time - w - active) * (1.0 + mod("haste")) / maxf(attack.recovery, 0.001)
+	if attack.on_hit != "" and sim.holding(self):
+		_start_attack(attack.on_hit, sim, true)
+		return
 	if attack.auto != "":
 		if rec >= 1.0: _start_attack(attack.auto, sim, true)
+		return
+	if input.block and rec > 0.25 and def.get("guard_cancel", false) and not attack.ult:
+		_start_block()
 		return
 	if _buffer == "light" and attack.next != "" and rec > 0.35 and stamina > 0.0: _start_attack(attack.next, sim)
 	elif input.chain and rec > 0.2 and not DB.attack(_buffer).is_empty(): _start_attack(_buffer, sim)
@@ -328,7 +365,7 @@ func _start_attack(next: String, sim: CombatSim, free := false) -> void:
 	attack = DB.attack(next)
 	attack_serial += 1
 	hit_ids.clear()
-	if attack.cooldown > 0.0: cooldowns[next] = attack.cooldown
+	if attack.cooldown > 0.0: cooldowns[next] = cooldown_of(next)
 	if not free: spend(attack.stamina)
 	_enter(State.ATTACK)
 	sim.emit("attack", self)
@@ -342,43 +379,58 @@ func receive(from: Fighter, sim: CombatSim, atk: Dictionary = from.attack) -> vo
 		if state_time <= PERFECT_DODGE:
 			stamina = minf(max_stamina(), stamina + DODGE_COST)
 			counter = COUNTER_TIME
-			gain_ult(ULT_GAIN.perfect_dodge)
+			gain_ult(ULT_GAIN.perfect_dodge * _mastery())
 			sim.emit("perfect_dodge", self, from)
+			_on_perfect(sim)
 		return
 	var facing := rad_to_deg(absf(forward().angle_to(toward)))
-	if state == State.BLOCK and facing <= BLOCK_ARC and not atk.intent in ["red", "purple"]:
-		if _parry_armed and state_time <= PARRY and not atk.guard_break:
-			var perfect := state_time <= PERFECT_PARRY
-			gain_ult(ULT_GAIN["perfect_parry" if perfect else "parry"])
+	var guarding := state == State.BLOCK and facing <= float(def.get("block_arc", BLOCK_ARC))
+	if guarding and not atk.intent in ["red", "purple"]:
+		var ease: float = def.get("parry_window", 1.0)
+		if _parry_armed and state_time <= PARRY * ease and not atk.guard_break:
+			var perfect := state_time <= PERFECT_PARRY * ease
+			gain_ult(ULT_GAIN["perfect_parry" if perfect else "parry"] * (_mastery() if perfect else 1.0))
 			if perfect:
 				counter = COUNTER_TIME
 				stamina = minf(max_stamina(), stamina + 12.0)
 				from.braced = 0.0
 				from.add_posture(38.0, sim, self)
 				from.stagger(0.75, sim, true)
+			elif def.has("parry_stagger"): from.stagger(def.parry_stagger, sim, false)
 			sim.emit("perfect_parry" if perfect else "parry", self, from)
+			if perfect: _on_perfect(sim)
 			return
 		var weak: float = def.get("guard", 1.0)   # blades and shafts block worse than a shield
 		spend(float(atk.damage) * 0.7 * weak)
 		vel = -toward * 3.0
 		sim.emit("block", self, from)
+		gain_ult(def.get("block_ult", 0.0))
 		add_posture(float(atk.posture) * weak * (2.2 if atk.guard_break else 1.0) + (max_posture() if exhausted else 0.0), sim, from)
 		return
-	var amount: float = atk.damage
+	var amount: float = float(atk.damage) * from.power * (1.0 + from.mod("damage")) * (1.0 - minf(0.6, mod("armor")))
+	if guarding and atk.intent == "red": amount *= float(def.get("red_guard", 1.0))   # a big shield still takes the edge off
 	var crit := state == State.BROKEN
-	if crit: amount *= 2.0
+	var held := held_by == from.id
+	if crit: amount *= 2.0 + from.mod("crit")
 	elif state == State.SNARED: amount *= 1.2
 	elif facing > 120.0: amount *= 1.3
 	if from.counter > 0.0 and not atk.ult:
-		amount *= 1.4
+		amount *= 1.0 + 0.4 * from._mastery() + from.mod("counter")
 		from.counter = 0.0
 	var unstoppable: bool = state == State.ATTACK and attack.ult
 	if unstoppable: amount *= 0.35
 	health = maxf(0.0, health - amount)
+	from.heal(amount * from.mod("leech"))
+	if from.mod("burn") > 0.0:
+		if burning <= 0.0: burning = 3.0
+		else: burning = maxf(burning, 2.5 + fmod(burning, 0.5))
+		_burn = from.mod("burn") / 6.0
+		_burn_from = from
 	if not atk.ult: from.gain_ult(amount * ULT_PER_DAMAGE + (ULT_GAIN.crit if crit else 0.0))
 	if not unstoppable:
 		vel = toward * float(atk.pull) if atk.pull > 0.0 else -toward * (float(atk.knock) if atk.knock > 0.0 else (6.0 if atk.heavy else 3.4))
 	sim.emit("hit", self, from, {"amount": amount, "crit": crit, "heavy": atk.heavy or crit})
+	if health <= 0.0 and _defy(sim): return
 	if health <= 0.0:
 		vel = -toward * maxf(5.0, atk.knock)
 		_enter(State.DEAD)
@@ -386,17 +438,56 @@ func receive(from: Fighter, sim: CombatSim, atk: Dictionary = from.attack) -> vo
 		sim.emit("death", self, from)
 		return
 	if unstoppable or crit: return
+	if atk.carry and atk.on_hit != "" and not sim.holding(from):
+		stun = 3.0   # until the spearman lets go
+		_enter(State.SNARED)
+		held_by = from.id
+		sim.emit("impaled", self, from)
+		return
 	if atk.snare > 0.0:
 		stun = float(atk.snare) * float(def.get("snare_scale", 1.0))
 		_enter(State.SNARED)
 		sim.emit("snared", self, from)
 		return
 	add_posture(float(atk.posture) * 0.7, sim, from)
-	if state == State.BROKEN or state == State.SNARED: return
-	if atk.knockdown and (braced <= 0.0 or atk.ult):
+	if state == State.BROKEN or state == State.SNARED and not held: return
+	if atk.splash > 0.0: sim.splash(from, self, atk.splash)
+	if atk.knockdown and (braced <= 0.0 or atk.ult or held):
 		stun = 1.1
 		_enter(State.DOWN)
 	else: stagger(atk.stagger if atk.stagger > 0.0 else (0.45 if atk.heavy else 0.32), sim, atk.heavy)
+
+
+func _on_perfect(sim: CombatSim) -> void:
+	heal(mod("mend"))
+	if mod("shock") > 0.0: sim.splash(self, self, mod("shock"))
+
+
+func _defy(sim: CombatSim) -> bool:
+	if _defied or mod("defy") <= 0.0: return false
+	_defied = true
+	health = max_health() * minf(1.0, mod("defy"))
+	braced = 1.5
+	sim.emit("defied", self)
+	return true
+
+
+## Fire ticks twice a second and can kill.
+func _smoulder(dt: float, sim: CombatSim) -> void:
+	var was := ceili(burning * 2.0)
+	burning = maxf(0.0, burning - dt)
+	if ceili(burning * 2.0) == was: return
+	health = maxf(0.0, health - _burn)
+	sim.emit("burn", self, _burn_from, {"amount": _burn})
+	if health <= 0.0 and not _defy(sim):
+		burning = 0.0
+		_enter(State.DEAD)
+		sim.emit("death", self, _burn_from)
+
+
+## How much this weapon rewards perfect timing. Forgiving weapons gain less from it.
+func _mastery() -> float:
+	return def.get("mastery", 1.0)
 
 
 func add_posture(amount: float, sim: CombatSim, from: Fighter) -> void:

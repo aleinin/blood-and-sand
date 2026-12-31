@@ -4,6 +4,7 @@ extends RefCounted
 
 var me: Fighter
 var skill := 1.0
+var novice := false   ## swings a lot, blocks late and clumsily, never times anything
 var rng := RandomNumberGenerator.new()
 var _serial := {}
 var _plan := {}
@@ -30,7 +31,18 @@ func think(dt: float, sim: CombatSim) -> FighterInput:
 	var to := t.pos - me.pos
 	var dir := to.normalized()
 	input.yaw = atan2(-dir.x, -dir.y)
-	if threat:
+	if threat and novice:
+		if _serial.get(threat.id, -1) != threat.attack_serial:
+			_serial[threat.id] = threat.attack_serial
+			_plan[threat.id] = rng.randf() < 0.75
+			_dodge[threat.id] = rng.randf_range(0.22, 0.5)   # how long they take to notice
+		if _plan[threat.id] and threat.state_time > _dodge[threat.id]:
+			if threat.attack.intent == "red" and rng.randf() < 0.05:
+				input.move = dir.orthogonal()
+				input.want = "dodge"
+			else: input.block = true
+			return input
+	elif threat:
 		if _serial.get(threat.id, -1) != threat.attack_serial:
 			_serial[threat.id] = threat.attack_serial
 			_plan[threat.id] = rng.randf() < skill
@@ -50,7 +62,7 @@ func think(dt: float, sim: CombatSim) -> FighterInput:
 		_think = 0.5
 		_pick = ["a1", "a2", "a3"][rng.randi() % 3] if skill > 0.0 and rng.randf() < 0.45 else "light"
 	if skill > 0.0 and me.ult >= Fighter.ULT_MAX and to.length() < 2.4: input.want = "ult"
-	elif skill > 0.0 and t.steady() and rng.randf() < skill and t.state != Fighter.State.ATTACK:   # their turn
+	elif skill > 0.0 and not novice and t.steady() and rng.randf() < skill and t.state != Fighter.State.ATTACK:   # their turn
 		if to.length() < 2.6: input.move = -dir * 0.7
 	else:
 		var move: String = me.def.moves[_pick]

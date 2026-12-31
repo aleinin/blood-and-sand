@@ -4,6 +4,11 @@ The full vision is a separate design document (working title "Blood & Laurel"). 
 
 - **Skill first.** There are no dice rolls.
 - **The blade is the hitbox.** `scripts/sim/blade.gd` works out where the weapon is from the same poses the animation shows. Players' blades are 8 cm more generous than enemies'.
+- **Weapon identities.** Sword and shield: average damage, sturdy, wide parry timing, cheap blocks, the shield can come up late in a windup, but perfect play pays less. Dual swords: most damage, least health, worst block. Trident and net: least damage, longest reach, most control. `--only=identity` checks these with bots, including a clumsy beginner bot.
+- **Trails** are drawn from the hit test's own path, in the air and on the sand. The reach line marks where a light attack can land and turns gold when one would.
+- **Impale** holds a victim on the spear (`held_by`), then slams them. It is freed if the spearman is interrupted.
+- **Slot machine.** After each first win on a lap, the host rolls three effects per player and each keeps one. The host does all rolling, so results cannot be faked. The next fight waits for everyone; after 45 s the host keeps the rarest for anyone who has not chosen. Rewards reset when a new run starts from the title or lobby.
+- **Laps.** Going again after the Bull adds 40% enemy health and 15% enemy damage per lap.
 - **Commitment.** After the first moment, an attack cannot be steered or cancelled, and it steps the fighter forward.
 - **Give and take.** Every hit staggers. After 2-3 in a row the target braces (blue) for about a second: hits still hurt but no longer interrupt, and enemies use it to answer. A perfect parry removes it. Players get the same protection.
 - **Ultimates** charge mostly from perfect parries and perfect dodges (22% each), a little from damage. They cannot be interrupted.

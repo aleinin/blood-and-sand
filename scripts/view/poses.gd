@@ -43,6 +43,11 @@ const SNARED := {
 	"spine": Vector3(30, 16, 8), "neck": Vector3(16, 20, 0), "sh_r": Vector3(40, 30, 6), "el_r": Vector3(96, 0, 0),
 	"wr_r": Vector3(-20, 0, 0), "sh_l": Vector3(46, -30, -6), "el_l": Vector3(100, 0, 0), "shield": Vector3(10, 30, 0), "drop": 0.2,
 }
+const IMPALED := {
+	"spine": Vector3(-34, 0, 10), "neck": Vector3(-38, 14, 0), "sh_r": Vector3(-30, 0, 62), "el_r": Vector3(24, 0, 0),
+	"wr_r": Vector3(-70, 0, 0), "sh_l": Vector3(-24, 0, -66), "el_l": Vector3(30, 0, 0), "shield": Vector3(30, 60, 0),
+	"th_l": Vector3(34, 0, -10), "kn_l": Vector3(-50, 0, 0), "th_r": Vector3(12, 0, 12), "kn_r": Vector3(-66, 0, 0),
+}
 const TUCK := {
 	"spine": Vector3(58, 0, 0), "neck": Vector3(34, 0, 0), "sh_r": Vector3(52, 0, 24), "el_r": Vector3(70, 0, 0),
 	"wr_r": Vector3(-70, 0, 0), "sh_l": Vector3(70, 0, -10), "el_l": Vector3(70, 0, 0), "shield": Vector3(20, 0, 0),
@@ -115,6 +120,9 @@ const ATTACKS := {
 	"slam": [
 		{"spine": Vector3(-26, 0, 0), "neck": Vector3(14, 0, 0), "sh_r": Vector3(172, 0, 14), "el_r": Vector3(40, 0, 0), "wr_r": Vector3(-20, 0, 0), "sh_l": Vector3(168, 0, -14), "el_l": Vector3(30, 0, 0), "drop": -0.1},
 		{"spine": Vector3(58, 0, 0), "neck": Vector3(-34, 0, 0), "sh_r": Vector3(30, 0, 6), "el_r": Vector3(8, 0, 0), "wr_r": Vector3(-88, 0, 0), "sh_l": Vector3(34, 0, -6), "el_l": Vector3(8, 0, 0), "shield": Vector3(40, 0, 0), "drop": 0.42}],
+	"hurl": [
+		{"spine": Vector3(-14, -8, 0), "neck": Vector3(-12, 6, 0), "sh_r": Vector3(118, -4, 6), "el_r": Vector3(34, 0, 0), "wr_r": Vector3(-88, 0, 0), "sh_l": Vector3(104, 20, 0), "el_l": Vector3(40, 0, 0), "drop": 0.12},
+		{"spine": Vector3(48, 6, 0), "neck": Vector3(-28, -4, 0), "sh_r": Vector3(40, 0, 0), "el_r": Vector3(10, 0, 0), "wr_r": Vector3(-96, 0, 0), "sh_l": Vector3(44, 10, 0), "el_l": Vector3(30, 0, 0), "drop": 0.3}],
 	"cross": [
 		{"spine": Vector3(-8, 0, 0), "neck": Vector3(4, 0, 0), "sh_r": Vector3(112, -72, 0), "el_r": Vector3(50, 0, 0), "wr_r": Vector3(-44, 0, 0),
 			"sh_l": Vector3(112, 72, 0), "el_l": Vector3(50, 0, 0), "wr_l": Vector3(-44, 0, 0), "drop": 0.04},

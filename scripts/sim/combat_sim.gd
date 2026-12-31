@@ -33,6 +33,7 @@ func step(dt: float, inputs: Dictionary) -> void:
 	time += dt
 	for f in fighters:
 		f.step(dt, inputs.get(f.id, FighterInput.new()), self)
+	_carry(dt)
 	_separate()
 	_move_nets(dt)
 	_resolve_pending()
@@ -123,6 +124,34 @@ func _seen_position(target: Fighter, seen: float) -> Vector2:
 	for i in range(_history.size() - 1, -1, -1):
 		if _history[i][0] <= seen: return _history[i][1][target.id - 1]
 	return target.pos
+
+
+func holding(f: Fighter) -> bool:
+	for o in crowd():
+		if o.held_by == f.id and o.alive(): return true
+	return false
+
+
+## Keep a speared fighter in front of whoever has them, or drop them if that ends.
+func _carry(dt: float) -> void:
+	for o in fighters:
+		if o.held_by == 0: continue
+		var by := by_id(o.held_by)
+		if by.state == Fighter.State.ATTACK and by.attack.carry and not (by.attack.on_hit == "" and by.attack_phase() == 2):
+			o.pos = o.pos.move_toward(by.pos + by.forward() * 1.3, 9.0 * dt)
+			o.vel = Vector2.ZERO
+		else:
+			o.held_by = 0
+			o.stun = o.state_time + 0.2
+
+
+## Bodies slammed down knock back those standing next to them.
+func splash(from: Fighter, at: Fighter, size: float) -> void:
+	emit("slam", at, null, {"size": size, "pull": false})
+	for o in enemies_of(from):
+		if o == at or o.pos.distance_to(at.pos) > size: continue
+		o.stagger(0.6, self, true)
+		if o.state == Fighter.State.STAGGER: o.vel = (o.pos - at.pos).normalized() * 6.0
 
 
 func throw_net(f: Fighter) -> void:

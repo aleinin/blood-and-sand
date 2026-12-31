@@ -84,9 +84,10 @@ func _player_panel() -> void:
 	_bar(Rect2(o + Vector2(0, 44), Vector2(360, 13)), me.stamina / me.max_stamina(), Color("6d9440") if not me.exhausted else Color("7d5a35"))
 	_text("POSTURE (breaks when full)", o + Vector2(0, 75), 13, PARCHMENT)
 	_bar(Rect2(o + Vector2(0, 81), Vector2(360, 9)), me.posture / me.max_posture(), GOLD)
+	for i in me.boons.size(): _text(Boons.title(me.boons[i]), Vector2(24, size.y - 172 - i * 21), 15, Boons.COLORS[me.boons[i][1]], HORIZONTAL_ALIGNMENT_LEFT)
 	for i in me.def.abilities.size():
 		var a: Dictionary = me.def.abilities[i]
-		_ability(Vector2(464 + i * 96, size.y - 78), 30.0, "QEF"[i], a.name, me.cooldowns.get(a.attack, 0.0), DB.attack(a.attack).cooldown)
+		_ability(Vector2(464 + i * 96, size.y - 78), 30.0, "QEF"[i], a.name, me.cooldowns.get(a.attack, 0.0), me.cooldown_of(a.attack))
 	_ult(Vector2(770, size.y - 84))
 	if me.counter > 0.0: _text("COUNTER READY", Vector2(size.x * 0.5 + 180, size.y - 60), 24, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	if me.state == Fighter.State.CHARGE:

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+- Weapon trails that follow the exact path of each blade, a reach line on the sand (can be turned off), and a clearer camera near the bottom wall.
+- Harpoon is now Impale: skewer an enemy, hoist them up and slam them down.
+- Sword and shield is much friendlier to beginners. Dual swords hit harder but are frailer. Trident and net hits softer but pushes enemies away.
+- A slot machine after every win: 16 effects in four rarities, kept for the run. Go again against tougher foes after the Bull.
+
 ## 0.4.0
 Designer feedback, round 2.
 - New weapons: dual swords, and trident and net. Pick one on the title screen or in the lobby.

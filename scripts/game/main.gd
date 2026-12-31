@@ -30,6 +30,12 @@ var slowmo := SlowMo.new()
 var _spotlight: Fighter
 var _shake := 0.0
 var _focus := Vector3.ZERO
+var run_boons: Array = []    ## host or solo: my rewards so far this run
+var beaten: Dictionary = {}  ## fights already rewarded this lap
+var lap := 0
+var _offers: Array = []      ## my slot machine result, until I choose
+var _picked: Array = []      ## client: chosen since this fight began
+var _rng := RandomNumberGenerator.new()
 var _roster_now: Array = []
 var _peer_fighter: Dictionary = {}   ## host: peer -> fighter id
 var _outbox: Array = []
@@ -39,6 +45,7 @@ var _demo := -1
 var _demo_players := 1
 var _demo_drop := -1.0
 var _demo_next := -1       ## test: go straight on to this fight afterwards
+var _demo_wait := 0.0
 var _demo_load_lag := 0.0   ## test: pretend this computer loads slowly
 var _shots := ""
 var _shot_at := 1.0
@@ -59,7 +66,17 @@ func _ready() -> void:
 	menu.style = session.my_style
 	menu.style_chosen.connect(session.set_style)
 	layer.add_child(menu)
-	menu.fight_chosen.connect(start)
+	_rng.randomize()
+	menu.fight_chosen.connect(_new_run)
+	menu.run_continued.connect(start)
+	menu.lap_pressed.connect(func() -> void:
+		lap += 1
+		beaten.clear()
+		start(0))
+	session.slots.connect(func(offers: Array) -> void:
+		_offers = offers
+		if ending > 2.4 or ending < 0.0: _show_result())
+	session.picks_changed.connect(_refresh_result)
 	menu.resumed.connect(_resume)
 	menu.left.connect(_leave)
 	menu.name_changed.connect(session.save_name)
@@ -76,7 +93,8 @@ func _ready() -> void:
 		if id == "intent": hud.show_intent = on
 		if id == "slowmo": slowmo.enabled = on)
 	session.lobby_changed.connect(func() -> void:
-		if not running and not loading and _count <= 0.0 and ending < 0.0: _show_lobby())
+		if not running and not loading and _count <= 0.0 and ending < 0.0 and _offers.is_empty(): _show_lobby()
+		else: _refresh_result())
 	session.sent_to_lobby.connect(_show_lobby)
 	session.ended.connect(func(reason: String) -> void:
 		_stop_fight()
@@ -104,6 +122,7 @@ func _stop_fight() -> void:
 	hud.big = ""
 	hud.note = ""
 	ending = -1.0
+	_offers = []
 	client = null
 	slowmo.reset()
 
@@ -115,17 +134,18 @@ func _leave() -> void:
 
 
 ## Everyone in a fight, as plain data that can be sent to other players.
-static func roster(index: int, names: Array, styles: Array) -> Array:
+static func roster(index: int, names: Array, styles: Array, boons: Array = [], laps := 0) -> Array:
 	var fight: Dictionary = DB.fights()[index]
 	var out: Array = []
 	for i in names.size():
 		out.append({"kind": styles[i], "team": 1, "pos": Vector2(START_X[i], 5.0 + absf(START_X[i]) * 0.2), "yaw": 0.0,
-			"name": names[i], "cloth": Session.CLOTHS[i], "health": 1.0})
+			"name": names[i], "cloth": Session.CLOTHS[i], "health": 1.0, "power": 1.0,
+			"boons": boons[i] if i < boons.size() else []})
 	var foes: Array = fight.enemies + fight.extra.slice(0, names.size() - 1)
-	var health := 1.0 + float(fight.get("health_per_player", 0.0)) * (names.size() - 1)
+	var health := (1.0 + float(fight.get("health_per_player", 0.0)) * (names.size() - 1)) * (1.0 + 0.4 * laps)
 	for i in foes.size():
 		out.append({"kind": foes[i], "team": 2, "pos": Vector2(i * 2.6 - (foes.size() - 1) * 1.3, -4), "yaw": PI,
-			"name": "", "cloth": "", "health": health})
+			"name": "", "cloth": "", "health": health, "power": 1.0 + 0.15 * laps, "boons": []})
 	return out
 
 
@@ -136,6 +156,8 @@ static func make_sim(people: Array) -> CombatSim:
 		var f := made.add(r.kind, r.team, r.pos, r.yaw)
 		f.def.health *= float(r.health)
 		f.health = f.max_health()
+		f.power = float(r.get("power", 1.0))
+		f.take_boons(r.get("boons", []))
 		if r.name != "": f.def.name = r.name
 		if r.cloth != "": f.def.look.cloth = r.cloth
 		if r.team == 1: heroes += 1
@@ -156,6 +178,9 @@ func _build(people: Array, my_id: int) -> void:
 		add_child(v)
 		v.setup(f)
 		views[f.id] = v
+		v.everyone = views
+	_offers = []
+	_picked = []
 	hud.sim = sim
 	hud.me = me
 	hud.note = ""
@@ -167,17 +192,29 @@ func _build(people: Array, my_id: int) -> void:
 	stats = {"parries": 0, "dodges": 0, "taken": 0.0, "dealt": 0.0}
 
 
+## From the title screen or lobby: everyone starts with nothing.
+func _new_run(index: int) -> void:
+	run_boons = []
+	beaten.clear()
+	lap = 0
+	session.clear_boons()
+	start(index)
+
+
 ## Solo, or as host.
 func start(index: int) -> void:
 	client = null
 	fight_index = index
 	var names: Array = [session.my_name if session.online() else "You"]
 	var peers: Array = session.gather() if session.hosting() else []
+	if session.hosting(): session.settle_choices()
 	var styles: Array = [session.my_style]
+	var boons: Array = [run_boons.duplicate()]
 	for peer: int in peers:
 		names.append(session.players[peer].name)
 		styles.append(session.players[peer].style)
-	_build(roster(index, names, styles), 1)
+		boons.append(session.players[peer].boons.duplicate())
+	_build(roster(index, names, styles, boons, lap), 1)
 	_peer_fighter.clear()
 	for i in peers.size():
 		_peer_fighter[peers[i]] = i + 2
@@ -277,6 +314,7 @@ func _my_input(delta: float) -> FighterInput:
 func _physics_process(delta: float) -> void:
 	if loading and session.hosting(): _host_wait(delta)
 	elif _count > 0.0: _countdown(delta)
+	if session.hosting() and ending > 2.4: session.tick_choices(delta)
 	if not running: return
 	if session.hosting(): _admit_returning()
 	if client: _follow_host(delta)
@@ -292,8 +330,37 @@ func _physics_process(delta: float) -> void:
 		if ending > 2.4:
 			running = false
 			slowmo.reset()
-			menu.result(sim.winner() == me.team, fight_index, "Damage dealt %d     Damage taken %d     Perfect parries %d     Perfect dodges %d" % [
-				stats.dealt, stats.taken, stats.parries, stats.dodges], session.role)
+			if sim.winner() == me.team and not client and not beaten.has(fight_index):
+				beaten[fight_index] = true
+				_offers = Boons.roll(_rng)
+				if session.hosting(): session.offer_all(_rng)
+			_show_result()
+
+
+## The slot machine first, if there is a reward to choose, then the result.
+func _show_result() -> void:
+	if not _offers.is_empty():
+		menu.slots(_offers, _choose)
+		return
+	menu.result(sim.winner() == me.team, fight_index, "Damage dealt %d     Damage taken %d     Perfect parries %d     Perfect dodges %d" % [
+		stats.dealt, stats.taken, stats.parries, stats.dodges], session.role,
+		me.boons + _picked if client else run_boons, session.choosing() if session.hosting() else [])
+
+
+func _refresh_result() -> void:
+	if ending > 2.4 and not running and _offers.is_empty(): _show_result()
+
+
+func _choose(index: int) -> void:
+	if index >= _offers.size(): return
+	if client:
+		_picked.append(_offers[index])
+		session.relay.send(1, ["pick", index])
+	elif session.role == Session.Role.CLIENT: session.relay.send(1, ["pick", index])   # rejoined after the fight
+	else: run_boons.append(_offers[index])
+	_offers = []
+	if ending > 2.4: _show_result()
+	else: _show_lobby()
 
 
 ## Someone who reconnected mid-fight joins as soon as they have loaded, without a countdown.
@@ -390,8 +457,22 @@ func _show(e: Dictionary) -> void:
 				_cinematic(who, 0.16, 0.42, 0.3)
 			hud.say("PERFECT DODGE", who.pos, Color("bfe3ff"), 30)
 			arena.excite(0.3)
+		"burn":
+			Fx.burst(self, contact + Vector3(0, 0.2, 0), Vector3.UP, 10, 0.05, Color("ff7a1c"), 2.6, 0.5, 1.5)
+			if by_me: stats.dealt += e.amount
+			hud.say("%d" % e.amount, who.pos, Color("ff8c33"), 18)
+		"defied":
+			hud.say("DEFIES DEATH", who.pos, Boons.COLORS[3], 40)
+			Fx.ring(self, who.pos, 2.0, Boons.COLORS[3])
+			arena.excite(0.8)
 		"braced":
 			if not mine: hud.say("BRACED", who.pos, FighterView.INTENT.blue, 22)
+		"impaled":
+			hud.say("IMPALED", who.pos, Color("3fd6c4"), 32)
+			Fx.burst(self, contact, out, 22, 0.05, Color("7a0f0a"), 4.5, 0.6)
+			_stop(e, 0.08)
+			arena.excite(0.5)
+			if by_me: _cinematic(who, 0.35, 0.18, 0.2)
 		"snared":
 			hud.say("SNARED", who.pos, FighterView.INTENT.purple, 28)
 			arena.excite(0.3)
@@ -472,8 +553,14 @@ func _process(delta: float) -> void:
 	_focus = _focus.lerp(at, 1.0 - exp(-9.0 * delta))
 	_shake = move_toward(_shake, 0.0, delta * 0.9)
 	var jolt := Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * (_shake if menu.settings.shake else 0.0)
-	camera.position = _focus + Vector3(0, 8.4, 7.8) + jolt
+	var near_wall := maxf(0.0, _focus.z - 3.5)   # rise over the bottom wall so the crowd never hides the fight
+	camera.position = _focus + Vector3(0, 8.4 + near_wall * 0.35, 7.8 - near_wall * 0.85) + jolt
 	camera.look_at(_focus + Vector3(0, 0.7, 0) + jolt)
+	for v: FighterView in views.values():
+		v.guide = v.fighter == me and menu.settings.reach and running
+		if v.guide: v.in_reach = sim.enemies_of(me).any(func(o: Fighter) -> bool:
+			var to := o.pos - me.pos
+			return to.length() <= me.range_of(me.def.moves.light) + 0.05 and absf(me.forward().angle_to(to)) < 0.45)
 	if _demo >= 0: _demo_step()
 
 
@@ -530,7 +617,16 @@ func _demo_step() -> void:
 		await get_tree().create_timer(0.5).timeout
 		session.join(code)
 		print("reconnecting")
+	if menu.machine:
+		menu.machine.auto = true
+		_demo_wait = 0.0
+		if _shots != "" and Time.get_ticks_msec() > _slow_at:
+			_slow_at = Time.get_ticks_msec() + 500
+			_capture("slots_%d" % (Time.get_ticks_msec() / 100))
+	if not running and ending > 2.4: _demo_wait += get_process_delta_time()
+	if _demo_wait < 1.5 or not session.choosing().is_empty(): return
 	if not running and ending > 2.4 and _demo_next >= 0:
+		_demo_wait = 0.0
 		var next := _demo_next
 		_demo_next = -1
 		ending = -1.0
@@ -540,8 +636,8 @@ func _demo_step() -> void:
 	elif not running and ending > 2.4:
 		_demo = -1
 		if _shots != "": await _capture("result")
-		print("demo finished: won=%s alive=%s time=%.1f dealt=%d taken=%d parries=%d dodges=%d fighters=%d" % [
-			sim.winner() == me.team, me.alive(), sim.time, stats.dealt, stats.taken, stats.parries, stats.dodges, sim.fighters.size()])
+		print("demo finished: won=%s alive=%s time=%.1f dealt=%d taken=%d parries=%d dodges=%d fighters=%d boons=%s" % [
+			sim.winner() == me.team, me.alive(), sim.time, stats.dealt, stats.taken, stats.parries, stats.dodges, sim.fighters.size(), me.boons + _picked])
 		await get_tree().create_timer(2.0).timeout
 		get_tree().quit()
 

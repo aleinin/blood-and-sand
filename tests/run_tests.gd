@@ -64,13 +64,15 @@ func _run() -> void:
 		test_turns()
 		test_styles()
 		test_ready()
+		test_boons()
 		test_limits()
 		test_network_state()
 		test_ragdoll()
 		test_lag()
 		test_bad_input()
+	if only in ["", "identity"]: test_identity()
 	if only in ["", "coop"]: test_coop()
-	if not only in ["rules", "coop"]: test_balance(only, style)
+	if not only in ["rules", "coop", "identity"]: test_balance(only, style)
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
 
@@ -100,18 +102,18 @@ func test_patterns() -> void:
 
 func test_defence() -> void:
 	var idle := func(_l: float) -> FighterInput: return inp()
-	check(exchange("tiro_slash", idle).by_id(1).health < 100.0, "standing still gets hit")
+	check(exchange("tiro_slash", idle).by_id(1).health < 120.0, "standing still gets hit")
 	var parry := exchange("tiro_slash", func(l: float) -> FighterInput: return inp("", l < 0.08))
 	check("perfect_parry" in types(parry), "late block is a perfect parry")
-	check(parry.by_id(1).health == 100.0 and parry.by_id(2).posture > 0.0, "parry protects and hurts posture")
+	check(parry.by_id(1).health == 120.0 and parry.by_id(2).posture > 0.0, "parry protects and hurts posture")
 	var held := exchange("tiro_slash", func(_l: float) -> FighterInput: return inp("", true))
-	check("block" in types(held) and held.by_id(1).health == 100.0, "held block absorbs a normal attack")
+	check("block" in types(held) and held.by_id(1).health == 120.0, "held block absorbs a normal attack")
 	var red := exchange("bull_spin", func(_l: float) -> FighterInput: return inp("", true))
-	check(red.by_id(1).health < 100.0, "red attacks ignore block")
+	check(red.by_id(1).health < 120.0, "red attacks ignore block")
 	var dodge := exchange("tiro_slash", func(l: float) -> FighterInput: return inp("dodge" if l < 0.03 and l > 0.0 else ""))
-	check("perfect_dodge" in types(dodge) and dodge.by_id(1).health == 100.0, "late dodge is a perfect dodge")
+	check("perfect_dodge" in types(dodge) and dodge.by_id(1).health == 120.0, "late dodge is a perfect dodge")
 	var away := exchange("tiro_slash", func(_l: float) -> FighterInput: return inp("", true, PI))
-	check(away.by_id(1).health < 100.0, "block does not cover the back")
+	check(away.by_id(1).health < 120.0, "block does not cover the back")
 
 
 func test_offence() -> void:
@@ -256,9 +258,23 @@ func test_styles() -> void:
 	var net := duel("tiro", 4.5, "net")
 	for n in 60: net.step(DT, {1: inp("a1" if n == 0 else "")})
 	check(net.by_id(2).state == Fighter.State.SNARED, "net tangles at range")
-	var pull := duel("tiro", 1.9, "net")
-	for n in 45: pull.step(DT, {1: inp("a2" if n == 0 else "")})
-	check(pull.by_id(2).pos.y > 0.0, "harpoon drags the enemy closer")
+	for foe: String in ["tiro", "bull"]:
+		var imp := duel(foe, 2.2, "net")
+		var held := false
+		var thrown := false
+		for n in 110:
+			imp.step(DT, {1: inp("a2" if n == 0 else "")})
+			held = held or imp.by_id(2).held_by == 1
+			thrown = thrown or (held and imp.by_id(2).state == Fighter.State.DOWN)
+		check(held and thrown and imp.by_id(2).held_by == 0, foe + " is impaled, then slammed down and let go")
+	var miss := duel("tiro", 6.0, "net")
+	for n in 60: miss.step(DT, {1: inp("a2" if n == 0 else "")})
+	check(miss.by_id(1).state == Fighter.State.MOVE, "a missed impale does not slam")
+	var cut := duel("tiro", 2.0, "net")
+	for n in 200:
+		cut.step(DT, {1: inp("a2" if n == 0 else "")})
+		if cut.by_id(2).held_by and cut.by_id(1).state == Fighter.State.ATTACK and cut.by_id(1).attack_id == "harpoon_slam": cut.by_id(1)._enter(Fighter.State.BROKEN)
+	check(cut.by_id(2).held_by == 0 and cut.by_id(2).state == Fighter.State.MOVE, "interrupting the spearman frees the victim")
 	var parry := exchange("tiro_slash", func(l: float) -> FighterInput: return inp("", l < 0.08))
 	var mash := duel()
 	for n in 60: mash.step(DT, {1: inp("light")})
@@ -280,6 +296,64 @@ func test_ready() -> void:
 	s.players[3].online = false
 	check(s.still_loading().is_empty(), "does not wait for someone who dropped out")
 	s.free()
+
+
+func test_boons() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var seen := [0, 0, 0, 0]
+	var distinct := true
+	for n in 4000:
+		var o := Boons.roll(rng)
+		distinct = distinct and o[0][0] != o[1][0] and o[1][0] != o[2][0] and o[0][0] != o[2][0]
+		for b: Array in o:
+			seen[b[1]] += 1
+			if not Boons.valid(b): distinct = false
+	check(distinct, "every spin offers three different, valid boons")
+	for r in 4: check(absf(seen[r] / 120.0 - float(DB.boons().chances[r])) < 2.0, "%s appears %.1f%% of the time" % [Boons.RARITIES[r], seen[r] / 120.0])
+	for id: String in DB.boons().boons: check(not "{v}" in Boons.text([id, 3]) and Boons.value(id, 3) > 0.0, id + " has a legendary form and clear text")
+	for bad: Variant in [null, [], ["nope", 1], ["damage", 9], ["defy", 0], ["damage", 1.0], [1, 1]]: check(not Boons.valid(bad), "bad boon refused")
+	var plain := _hit_with([])
+	check(_hit_with([["damage", 3]]).by_id(2).health < plain.by_id(2).health, "damage boon hurts more")
+	check(_hit_with([["damage", 0], ["damage", 0]]).by_id(1).mod("damage") > 0.15, "boons stack")
+	check(_hit_with([["burn", 3]]).by_id(2).health < plain.by_id(2).health - 10.0, "burning blades keep hurting")
+	check(_hit_with([["leech", 3]], 50.0).by_id(1).health > 50.0, "blood drinker heals")
+	check(_hit_with([["health", 3]]).by_id(1).max_health() > 170.0, "health boon raises the maximum")
+	var quick := duel("tiro", 7.0).by_id(1)
+	quick.attack = DB.attack("gladius_1")
+	var slow := quick.windup()
+	quick.take_boons([["haste", 3], ["cooldown", 3], ["start", 3]])
+	check(quick.windup() < slow and quick.cooldown_of("shield_bash") < 3.5 and quick.ult == 100.0, "haste, cooldown and starting ultimate apply")
+	var tough := duel()
+	tough.by_id(1).take_boons([["defy", 3]])
+	tough.by_id(1).health = 1.0
+	for n in 300: tough.step(DT, {2: inp("tiro_slash" if n % 100 == 0 else "", false, PI)})
+	check(types(tough).count("defied") == 1, "defy death works once per fight")
+	var fire := duel()
+	fire.by_id(1).take_boons([["burn", 3]])
+	fire.by_id(2).health = 15.0
+	for n in 200: fire.step(DT, {1: inp("light" if n == 0 else "")})
+	check(not fire.by_id(2).alive() and "death" in types(fire), "fire can finish an enemy")
+	var game: Script = load("res://scripts/game/main.gd")
+	var again: CombatSim = game.make_sim(game.roster(2, ["A"], ["dual"], [[["speed", 1]]], 1))
+	check(again.by_id(2).health > 1100.0 and again.by_id(2).power > 1.1 and again.by_id(1).mod("speed") > 0.0, "a second lap has tougher foes and keeps rewards")
+	var s := Session.new()
+	s.role = Session.Role.HOST
+	s.players[2] = {"name": "P2", "online": true, "fighter": 2, "boons": [], "offers": [["damage", 0], ["armor", 1], ["defy", 3]]}
+	s._host_receive(2, ["pick", 7])
+	check(s.players[2].boons.is_empty() and s.choosing() == ["P2"], "a made-up choice is refused")
+	s._host_receive(2, ["pick", 1])
+	s._host_receive(2, ["pick", 2])
+	check(s.players[2].boons == [["armor", 1]] and s.choosing().is_empty(), "each spin gives exactly one boon")
+	s.free()
+
+
+func _hit_with(list: Array, health := 0.0) -> CombatSim:
+	var sim := duel()
+	sim.by_id(1).take_boons(list)
+	if health > 0.0: sim.by_id(1).health = health
+	for n in 230: sim.step(DT, {1: inp("light" if n == 0 else "")})
+	return sim
 
 
 func test_limits() -> void:
@@ -387,6 +461,43 @@ func test_coop() -> void:
 				left += sim.fighters.filter(func(f: Fighter) -> bool: return f.team == 1 and f.alive()).size()
 			print("%-12s %d  %2d/16  %5.1f  %.1f" % [DB.fights()[index].id, count, wins, total / 16.0, left / 16.0])
 			check(wins >= 4, "%s is winnable with %d players" % [DB.fights()[index].id, count])
+
+
+## Shield is kindest to beginners, dual swords kill fastest, trident deals least but controls most.
+func test_identity() -> void:
+	var easy := {}
+	var speed := {}
+	var control := {}
+	print("weapon   beginner wins: First Blood, pair, Bull /30   expert s vs Bull   enemy helpless")
+	for style: String in DB.STYLES:
+		var wins := [0, 0, 0]
+		var time := 0.0
+		var helpless := 0.0
+		for f in 4:
+			var novice := f < 3
+			for s in 30:
+				var sim := CombatSim.new()
+				var bot := PlayerBot.new(sim.add(style, 1, Vector2(0, 5)), 0.5 if novice else 0.95, s)
+				bot.novice = novice
+				var brains := {}
+				var foes: Array = DB.fights()[mini(f, 2)].enemies
+				for k in foes.size():
+					var e := sim.add(foes[k], 2, Vector2(k * 3.0 - (foes.size() - 1) * 1.5, -4), PI)
+					brains[e.id] = Brain.new(e, s)
+				while sim.winner() == 0 and sim.time < 240.0:
+					var inputs := {1: bot.think(DT, sim)}
+					for id: int in brains: inputs[id] = brains[id].think(DT, sim)
+					sim.step(DT, inputs)
+					if not novice and sim.by_id(2).state in [Fighter.State.SNARED, Fighter.State.DOWN, Fighter.State.STAGGER, Fighter.State.BROKEN]: helpless += DT
+				if novice and sim.winner() == 1: wins[f] += 1
+				if not novice: time += sim.time
+		easy[style] = wins[0] + wins[1] + wins[2]
+		speed[style] = time / 30.0
+		control[style] = helpless / time
+		print("%-8s %2d/30  %2d/30  %2d/30   %5.1f   %3d%%" % [style, wins[0], wins[1], wins[2], time / 30.0, control[style] * 100.0])
+	check(easy.player > easy.dual and easy.player > easy.net, "shield is the easiest start")
+	check(speed.dual < speed.player and speed.dual < speed.net, "dual swords kill fastest")
+	check(control.net > control.dual and control.net > control.player, "trident controls the most")
 
 
 func count_styles(n: int) -> Array:
