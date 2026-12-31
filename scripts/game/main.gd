@@ -36,6 +36,7 @@ var lap := 0
 var _offers: Array = []      ## my slot machine result, until I choose
 var _picked: Array = []      ## client: chosen since this fight began
 var _rng := RandomNumberGenerator.new()
+var _shields: Dictionary = {}   ## thrown shields in the air, by owner
 var _roster_now: Array = []
 var _peer_fighter: Dictionary = {}   ## host: peer -> fighter id
 var _outbox: Array = []
@@ -166,6 +167,7 @@ static func make_sim(people: Array) -> CombatSim:
 
 
 func _build(people: Array, my_id: int) -> void:
+	for id: int in _shields.keys(): _catch_shield(id)
 	for v: Node in views.values(): v.queue_free()
 	views.clear()
 	brains.clear()
@@ -477,6 +479,23 @@ func _show(e: Dictionary) -> void:
 			hud.say("SNARED", who.pos, FighterView.INTENT.purple, 28)
 			arena.excite(0.3)
 		"net": _fly_net(e)
+		"shield_out":
+			if _shields.has(e.who): _shields[e.who].node.queue_free()
+			var disc := Fx.shield_disc(Color(who.def.look.cloth))
+			add_child(disc)
+			disc.position = Vector3(e.pos.x, 1.2, e.pos.y)
+			_shields[e.who] = {"node": disc, "to": e.pos + e.dir * e.range, "home": false}
+			view.rig.shield.hide()
+		"shield_hop":
+			if _shields.has(e.who):
+				_shields[e.who].to = e.to
+				Fx.burst(self, Vector3(e.pos.x, 1.2, e.pos.y), Vector3.UP, 14, 0.04, Color("fff0c0"), 5.0, 0.3)
+		"shield_back":
+			if _shields.has(e.who): _shields[e.who].home = true
+		"bowled":
+			view.punch((who.pos - from.pos).normalized(), 1.6)
+			hud.say("BOWLED OVER", who.pos, Hud.GOLD, 24)
+			arena.excite(0.4)
 		"ult":
 			hud.say(String(who.def.ult_name).to_upper(), who.pos, Color("ff9a2e"), 40)
 			arena.excite(0.8)
@@ -497,6 +516,22 @@ func _show(e: Dictionary) -> void:
 			elif by_me: _cinematic(who, 0.2, 0.3, 0.25, not session.online())
 			arena.excite(0.7)
 			if menu.settings.blood: arena.stain(who.pos, 0.55)
+
+
+func _move_shields(delta: float) -> void:
+	for id: int in _shields.keys():
+		var s: Dictionary = _shields[id]
+		var to: Vector2 = sim.by_id(id).pos if s.home else s.to
+		var goal := Vector3(to.x, 1.2, to.y)
+		s.node.position = s.node.position.move_toward(goal, CombatSim.NET_SPEED * 1.3 * delta)
+		s.node.rotation.y += delta * 26.0
+		if s.home and s.node.position.distance_to(goal) < 0.4: _catch_shield(id)
+
+
+func _catch_shield(id: int) -> void:
+	_shields[id].node.queue_free()
+	_shields.erase(id)
+	if views.has(id): views[id].rig.shield.show()
 
 
 func _fly_net(e: Dictionary) -> void:
@@ -558,9 +593,7 @@ func _process(delta: float) -> void:
 	camera.look_at(_focus + Vector3(0, 0.7, 0) + jolt)
 	for v: FighterView in views.values():
 		v.guide = v.fighter == me and menu.settings.reach and running
-		if v.guide: v.in_reach = sim.enemies_of(me).any(func(o: Fighter) -> bool:
-			var to := o.pos - me.pos
-			return to.length() <= me.range_of(me.def.moves.light) + 0.05 and absf(me.forward().angle_to(to)) < 0.45)
+	_move_shields(delta * Engine.time_scale)
 	if _demo >= 0: _demo_step()
 
 

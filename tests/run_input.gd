@@ -68,7 +68,7 @@ func _run() -> void:
 	check(me.state == Fighter.State.BLOCK, "right click blocks")
 	mouse(MOUSE_BUTTON_RIGHT, false)
 	await ticks(60)
-	for row: Array in [[KEY_Q, "shield_bash"], [KEY_F, "spartan_kick"], [KEY_E, "shield_charge"], [KEY_R, "ult_sword"]]:
+	for row: Array in [[KEY_Q, "shield_throw"], [KEY_F, "spartan_kick"], [KEY_E, "leap_slam"], [KEY_R, "ult_sword"]]:
 		me.ult = 100.0
 		me.stamina = 100.0
 		key(row[0], true)

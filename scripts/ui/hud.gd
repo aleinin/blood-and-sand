@@ -89,6 +89,11 @@ func _player_panel() -> void:
 		var a: Dictionary = me.def.abilities[i]
 		_ability(Vector2(464 + i * 96, size.y - 78), 30.0, "QEF"[i], a.name, me.cooldowns.get(a.attack, 0.0), me.cooldown_of(a.attack))
 	_ult(Vector2(770, size.y - 84))
+	if me.riposte > 0.0: _text("RIPOSTE: ATTACK NOW", size * Vector2(0.5, 0.7), 30, Color("ffb45e"), HORIZONTAL_ALIGNMENT_CENTER)
+	if me.def.get("frenzy", false):
+		for i in Fighter.FRENZY_MAX:
+			draw_rect(Rect2(464 - 30 + i * 43, size.y - 146, 38, 10), Color("ff5a3c") if i < me.frenzy else DARK)
+		_text("FRENZY", Vector2(434, size.y - 152), 13, PARCHMENT)
 	if me.counter > 0.0: _text("COUNTER READY", Vector2(size.x * 0.5 + 180, size.y - 60), 24, GOLD, HORIZONTAL_ALIGNMENT_CENTER)
 	if me.state == Fighter.State.CHARGE:
 		var full := me.state_time >= Fighter.CHARGE_FULL

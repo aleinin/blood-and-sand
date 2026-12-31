@@ -7,6 +7,8 @@ const MAX_LAG := 0.3   ## most delay the host will forgive, in seconds
 const EDGE := 0.05     ## blade thickness
 const HERO_EDGE := 0.13  ## players get slightly generous blades, enemies do not
 const NET_SPEED := 15.0
+const NET_SIZE := 0.45   ## radius of thrown nets and shields
+const BOUNCE_RANGE := 7.0
 
 var fighters: Array[Fighter] = []
 var events: Array[Dictionary] = []
@@ -36,6 +38,7 @@ func step(dt: float, inputs: Dictionary) -> void:
 	_carry(dt)
 	_separate()
 	_move_nets(dt)
+	_bowl()
 	_resolve_pending()
 	if fighters.any(func(f: Fighter) -> bool: return f.remote):
 		_history.append([time, fighters.map(func(f: Fighter) -> Vector2: return f.pos)])
@@ -78,10 +81,14 @@ func sweep(f: Fighter, t0: float, t1: float) -> void:
 	var lines: Array = []
 	if a.area <= 0.0:
 		var path := Blade.bake(f.def.look, a, f.anim())
+		var last: Array = []
 		for k in 5:
 			var p := clampf(lerpf(t0, t1, k / 4.0) / a.active, 0.0, 1.0)
-			for s: Array in path[roundi(p * Blade.SAMPLES)]:
-				lines.append([f.pos + s[0].rotated(-f.yaw), f.pos + s[1].rotated(-f.yaw)])
+			var now: Array = path[roundi(p * Blade.SAMPLES)].map(func(s: Array) -> Array: return [f.pos + s[0].rotated(-f.yaw), f.pos + s[1].rotated(-f.yaw)])
+			lines.append_array(now)
+			if last.size() == now.size():   # fast tips must not skip over anyone
+				for n in now.size(): lines.append([last[n][1], now[n][1]])
+			last = now
 	var edge := HERO_EDGE if f.def.has("abilities") else EDGE
 	for other in fighters:
 		if other.team == f.team or not other.alive() or f.hit_ids.has(other.id): continue
@@ -155,19 +162,50 @@ func splash(from: Fighter, at: Fighter, size: float) -> void:
 
 
 func throw_net(f: Fighter) -> void:
-	nets.append({"from": f, "attack": f.attack, "pos": f.pos + f.forward() * 0.6, "dir": f.forward(), "left": f.attack.projectile})
-	emit("net", f, null, {"pos": f.pos, "dir": f.forward(), "range": f.attack.projectile})
+	nets.append({"from": f, "attack": f.attack, "pos": f.pos + f.forward() * 0.6, "dir": f.forward(), "left": f.attack.projectile, "bounces": int(f.attack.bounces), "last": 0})
+	emit("shield_out" if f.attack.bounces > 0 else "net", f, null, {"pos": f.pos, "dir": f.forward(), "range": f.attack.projectile})
 
 
 func _move_nets(dt: float) -> void:
 	for n in nets:
-		n.pos += n.dir * NET_SPEED * dt
-		n.left -= NET_SPEED * dt
+		var speed: float = NET_SPEED * float(n.attack.flight)
+		n.pos += n.dir * speed * dt
+		n.left -= speed * dt
 		for o in enemies_of(n.from):
-			if n.left > 0.0 and o.pos.distance_to(n.pos) < o.body() + 0.45:
+			if n.left > 0.0 and o.id != n.last and o.pos.distance_to(n.pos) <= o.body() + NET_SIZE:
 				o.receive(n.from, self, n.attack)
 				n.left = 0.0
+				_bounce(n, o)
+		if n.left <= 0.0 and n.attack.bounces > 0: emit("shield_back", n.from, null, {"pos": n.pos})
 	nets = nets.filter(func(n: Dictionary) -> bool: return n.left > 0.0)
+
+
+## A thrown shield skips on to the next nearest enemy, or back into the same one if they are alone.
+func _bounce(n: Dictionary, hit: Fighter) -> void:
+	if n.bounces <= 0: return
+	n.bounces -= 1
+	n.last = hit.id
+	var next: Fighter = null
+	for o in enemies_of(n.from):
+		if o == hit or o.pos.distance_to(hit.pos) > BOUNCE_RANGE: continue
+		if next == null or o.pos.distance_to(hit.pos) < next.pos.distance_to(hit.pos): next = o
+	if next == null: return
+	n.dir = (next.pos - n.pos).normalized()
+	n.left = BOUNCE_RANGE + 1.0
+	emit("shield_hop", n.from, null, {"pos": n.pos, "to": next.pos})
+
+
+## Anyone sent flying knocks over the companions they crash into.
+func _bowl() -> void:
+	for f in fighters:
+		if f.state != Fighter.State.DOWN or f.state_time > 0.5 or f.vel.length() < 4.5: continue
+		for o in fighters:
+			if o == f or o.team != f.team or not o.alive() or o.state in [Fighter.State.DOWN, Fighter.State.BROKEN, Fighter.State.SNARED] or o.def.has("phase_at"): continue
+			if o.pos.distance_to(f.pos) > 1.05: continue
+			o.vel = f.vel * 0.55
+			o.stun = o.def.get("down_time", 1.2)
+			o._enter(Fighter.State.DOWN)
+			emit("bowled", o, f)
 
 
 func request_token(f: Fighter) -> bool:

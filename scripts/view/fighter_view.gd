@@ -28,17 +28,13 @@ var _idle_wait := 2.0
 var _reaction := 0
 var everyone: Dictionary = {}   ## fighter id -> view, to find who is holding me
 var guide := false        ## show my reach on the sand
-var in_reach := false
 var _trail := MeshInstance3D.new()
 var _strips: Array = []   ## {color, points: [base, tip, life]}
 var _trail_serial := -1
 var _trail_at := 0.0
-var _reach_mark := MeshInstance3D.new()
-var _reach_mat := StandardMaterial3D.new()
-var _reach_meshes: Dictionary = {}
-var _ground := MeshInstance3D.new()
-var _ground_mat := StandardMaterial3D.new()
-var _ground_serial := -1
+var _mark: Zone           ## what my next attack, or this enemy's current one, will cover
+var _mark_from := Vector3.ZERO
+var _mark_serial := -1
 var _tangle: MeshInstance3D
 
 
@@ -63,20 +59,8 @@ func setup(f: Fighter) -> void:
 	_trail.top_level = true
 	_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_trail)
-	_reach_mat = m.duplicate()
-	_reach_mark.material_override = _reach_mat
-	_reach_mark.position.y = 0.035
-	_reach_mark.visible = false
-	_reach_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_reach_mark)
-	_ground_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_ground_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_ground_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_ground.material_override = _ground_mat
-	_ground.position.y = 0.03
-	_ground.visible = false
-	_ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_ground)
+	_mark = Zone.new()
+	add_child(_mark)
 	_tangle = Fx.net_mesh(0.62 * float(f.def.look.bulk), 1.9 * float(f.def.look.height))
 	_tangle.position.y = 0.85 * float(f.def.look.height)
 	_tangle.visible = false
@@ -98,9 +82,8 @@ func punch(dir: Vector2, power: float) -> void:
 
 func _process(delta: float) -> void:
 	if fighter == null: return
-	_update_ground()
 	rig.glow(INTENT.blue, 0.08 + 0.05 * sin(Time.get_ticks_msec() * 0.02) if fighter.steady() and fighter.alive() else 0.0)
-	_update_reach(delta)
+	_update_mark(delta)
 	_tangle.visible = fighter.state == Fighter.State.SNARED and fighter.held_by == 0
 	if hold > 0.0:
 		hold -= delta / maxf(Engine.time_scale, 0.01)
@@ -109,6 +92,8 @@ func _process(delta: float) -> void:
 	rig.position.x = 0.0
 	var at := fighter.prev_pos.lerp(fighter.pos, Engine.get_physics_interpolation_fraction())
 	var goal := Vector3(at.x, 0, at.y)
+	if fighter.attack_phase() == 0 and fighter.attack.leap:
+		goal.y = sin(PI * clampf((fighter.state_time / fighter.windup() - 0.15) / 0.85, 0.0, 1.0)) * 1.7
 	if fighter.held_by and everyone.has(fighter.held_by):   # stuck on the spear, wherever it goes
 		var tip: Vector3 = everyone[fighter.held_by].rig.blades.r[1].global_position
 		goal = Vector3(tip.x, maxf(0.0, tip.y - 1.05 * float(fighter.def.look.height)), tip.z)
@@ -178,7 +163,8 @@ func _animate(delta: float) -> void:
 		Fighter.State.ATTACK:
 			var a := f.attack
 			var anim := f.anim()
-			walking = a.dash and f.attack_phase() == 1
+			walking = (a.dash or a.drift > 0.0) and f.attack_phase() == 1
+			grounded = not (a.leap and f.attack_phase() == 0)
 			wide = 1.0
 			match f.attack_phase():
 				0:
@@ -287,7 +273,7 @@ func _update_trails(delta: float) -> void:
 			_trail_serial = fighter.attack_serial
 			_trail_at = 0.0
 			var anim := fighter.anim()
-			var color: Color = Color("ffa030") if a.ult else (Color(fighter.def.trail) if hero else INTENT[a.intent])
+			var color: Color = Color("ffa030") if a.ult or fighter.frenzy >= Fighter.FRENZY_MAX or fighter.moves_to("riposte", fighter.attack_id) else (Color(fighter.def.trail) if hero else INTENT[a.intent])
 			for n in (2 if a.limb == "both" else 1): _strips.append({"color": color, "hero": hero, "line": not (anim in Poses.SPINS or anim.begins_with("slash") or anim.begins_with("cross")), "points": []})
 		var now := fighter.state_time + Engine.get_physics_interpolation_fraction() * Engine.time_scale / Engine.physics_ticks_per_second
 		var goal := 1.0 if phase == 2 else clampf((now - fighter.windup()) / a.active, 0.0, 1.0)
@@ -347,58 +333,37 @@ func _streak(mesh: ImmediateMesh, p: Array, q: Array, c: Color, wide: float, alp
 		mesh.surface_add_vertex(v[0])
 
 
-## A faint mark on the sand at the edge of my reach. It lights up when a blow would land.
-func _update_reach(delta: float) -> void:
-	_reach_mark.visible = guide and fighter.alive() and not fighter.state in [Fighter.State.DOWN, Fighter.State.BROKEN, Fighter.State.SNARED]
-	if not _reach_mark.visible: return
-	var move: String = fighter.def.moves.charged if fighter.state == Fighter.State.CHARGE else fighter.def.moves.light
-	if not _reach_meshes.has(move): _reach_meshes[move] = _reach_mesh(fighter.range_of(move) - 0.18)
-	_reach_mark.mesh = _reach_meshes[move]
-	var goal := Color("ffd24a", 1.0) if in_reach else Color(1, 1, 1, 0.42)
-	_reach_mat.albedo_color = _reach_mat.albedo_color.lerp(goal, 1.0 - exp(-16.0 * delta))
+## The sand shows exactly what the hit test will cover: my next attack, or an enemy's attack on its way.
+func _update_mark(delta: float) -> void:
+	var f := fighter
+	var phase := f.attack_phase()
+	var foe := f.def.has("ai") and phase in [0, 1]
+	var helpless := f.state in [Fighter.State.DOWN, Fighter.State.BROKEN, Fighter.State.SNARED, Fighter.State.DEAD]
+	_mark.visible = foe or (guide and not helpless)
+	if not _mark.visible: return
+	var swinging := phase in [0, 1]
+	var move := f.attack_id if foe else f.next_move()
+	var serial := f.attack_serial if swinging else f.attack_serial + 1
+	if swinging and _mark_serial != serial: _mark_from = Vector3(f.pos.x, 0, f.pos.y) - _travelled()
+	_mark_serial = serial if swinging else -1
+	_mark.show_move(f, move, f.anim_of(move, serial), 0.25)
+	var drift := f.vel * f.vel.length() / 100.0   # a walk takes a moment to stop when a swing starts
+	var at := _mark_from if swinging and f.attack.drift <= 0.0 else position * Vector3(1, 0, 1) + (Vector3.ZERO if swinging else Vector3(drift.x, 0, drift.y))
+	_mark.global_transform = Transform3D(Basis(Vector3.UP, _yaw if not swinging else f.yaw), at + Vector3(0, 0.03, 0))
+	if foe:
+		var p := clampf(f.state_time / f.windup(), 0.0, 1.0)
+		var strong: float = 0.45 if f.attack.intent == "white" else 1.0
+		_mark.paint(INTENT[f.attack.intent], (0.05 + 0.3 * p * p) * strong, (0.35 + 0.6 * p) * strong)
+		return
+	var caught := false
+	for v: FighterView in everyone.values():
+		if v.fighter.team != f.team and v.fighter.alive() and _mark.covers(v.fighter.pos): caught = true
+	var color := Color("ffc930") if caught else Color(1, 1, 1)
+	if move == f.def.moves.get("riposte", ""): color = Color("ff9a2e")
+	_mark.paint(color, 0.13 if caught else 0.07, 0.95 if caught else 0.45)
 
 
-func _reach_mesh(r: float) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half := deg_to_rad(float(fighter.def.reach_arc))
-	const N := 24
-	for i in N:
-		var a := lerpf(-half, half, float(i) / N)
-		var b := lerpf(-half, half, float(i + 1) / N)
-		var fa := 1.0 - pow(absf(2.0 * i / N - 1.0), 3.0)
-		var fb := 1.0 - pow(absf(2.0 * (i + 1) / N - 1.0), 3.0)
-		for band: Array in [[r - 0.09, r, 0.85, 0.85], [0.7, r - 0.09, 0.0, 0.16]]:
-			for v: Array in [[a, band[0], fa * band[2]], [a, band[1], fa * band[3]], [b, band[1], fb * band[3]], [a, band[0], fa * band[2]], [b, band[1], fb * band[3]], [b, band[0], fb * band[2]]]:
-				st.set_color(Color(1, 1, 1, v[2]))
-				st.add_vertex(Vector3(-sin(v[0]) * v[1], 0, -cos(v[0]) * v[1]))
-	return st.commit()
-
-
-## Danger zone under heavy enemy attacks, drawn from the same weapon path as the hit test.
-func _update_ground() -> void:
-	var show_it: bool = fighter.attack_phase() in [0, 1] and fighter.attack.intent in ["yellow", "red"]
-	_ground.visible = show_it
-	if not show_it: return
-	if _ground_serial != fighter.attack_serial:
-		_ground_serial = fighter.attack_serial
-		_ground.mesh = _danger(fighter.attack)
-	var p := clampf(fighter.state_time / fighter.windup(), 0.0, 1.0)
-	_ground_mat.albedo_color = Color(INTENT[fighter.attack.intent], 0.08 + 0.34 * p * p)
-
-
-func _danger(a: Dictionary) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var reach := Blade.reach(fighter.def.look, a) + 0.2
-	if fighter.anim() in Poses.SPINS:
-		var r := reach + float(a.step)
-		for i in 40:
-			st.add_vertex(Vector3.ZERO)
-			for n: int in [i, i + 1]: st.add_vertex(Vector3(sin(n * TAU / 40.0), 0, cos(n * TAU / 40.0)) * r)
-		return st.commit()
-	var w := 0.6 if a.dash else 0.5
-	var l: float = reach + a.step
-	for v: Vector3 in [Vector3(-w, 0, 0), Vector3(w, 0, 0), Vector3(w, 0, -l), Vector3(-w, 0, 0), Vector3(w, 0, -l), Vector3(-w, 0, -l)]:
-		st.add_vertex(v)
-	return st.commit()
+## Distance this swing has already covered, when it is first seen partway through.
+func _travelled() -> Vector3:
+	var d := Blade.advance(fighter.attack, fighter.windup(), fighter.state_time)
+	return Vector3(fighter.forward().x, 0, fighter.forward().y) * d

@@ -3,7 +3,7 @@
 A real-time gladiator action roguelite for Windows, built in Godot 4.8. Current state: **combat prototype**.
 
 ## Play
-Download the latest Windows build from the [Releases page](https://github.com/aleinin/blood-and-sand/releases), unzip it and run it.
+Download **BloodAndSandLauncher.exe** from the [latest release](https://github.com/aleinin/blood-and-sand/releases/latest) and run it. It installs the game to `%LOCALAPPDATA%\BloodAndSand`, updates it whenever you open it, and starts it.
 
 **Together (2-4 players):** one person hosts and shares the five-letter code, and the others join with it. The host's PC runs the fight, so if the host leaves, the game ends. Anyone else can drop and rejoin with the same code.
 
@@ -30,8 +30,8 @@ Warning symbols: white circle = block, parry or dodge; yellow triangle = heavy, 
 
 | Weapon | Q | E | F | R |
 |---|---|---|---|---|
-| Sword and shield | Shield bash | Shield charge | Spartan kick | Wrath of Capua |
-| Dual swords | Twin fang | Whirling blades | Viper step | Hundred cuts |
+| Sword and shield | Shield throw | Mars descends (leaping slam) | Spartan kick | Wrath of Capua |
+| Dual swords | Pounce | Whirling blades | Viper step | Hundred cuts |
 | Trident and net | Net throw | Impale | Reaping sweep | Neptune's wrath |
 
 ## Test
@@ -49,7 +49,7 @@ To run every part at once in Git Bash: `./run_checks.sh <path to the Godot conso
 Online tests: `tests/net_test.sh <Godot console exe> <players> <fight> <delay ms> [log folder] [drop|slowload|next]` plays a full fight between separate copies of the game. The last word adds a dropped player, a slow loader, or a second fight straight after.
 
 ## Release
-Update `RELEASE_NOTES.md` and the version in `project.godot`, then push a tag such as `v0.3.0`. GitHub builds and publishes the download. If network messages change, raise `VERSION` in `scripts/net/session.gd`.
+Update `RELEASE_NOTES.md` and the version in `project.godot`, then push a tag such as `v0.3.0`. GitHub builds and publishes the game, the launcher and `manifest.txt`, which tells launchers what changed. `launcher/build.ps1` builds the launcher locally with the compiler included in Windows. If network messages change, raise `VERSION` in `scripts/net/session.gd`.
 
 ## Add content
 Edit the JSON in `data/`: `attacks.json` (timing, steps, damage; reach comes from the animation), `fighters.json` (stats, look, AI patterns), `fights.json` (encounters), `boons.json` (slot machine effects and odds).

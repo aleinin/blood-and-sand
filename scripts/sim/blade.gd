@@ -5,8 +5,9 @@ extends RefCounted
 ## Results are flat segments (x right, y backward) relative to the fighter, cached per body and move.
 
 const SAMPLES := 48
+const LAG := 1.0 / 60.0   ## hits are tested just before the body moves each tick, which matters for fast dashes
 ## Hand-to-tip length, used by the drawn weapon as well.
-const TIP := {"gladius": 0.84, "greatsword": 1.0, "dual": 0.80, "trident": 1.30}
+const TIP := {"gladius": 0.84, "spatha": 1.18, "greatsword": 1.0, "dual": 0.94, "trident": 1.30}
 
 static var _cache: Dictionary = {}
 
@@ -87,3 +88,59 @@ static func _flat(a: Vector3, b: Vector3, size: float) -> Array:
 	if a.y > TOP: a = b.lerp(a, (TOP - b.y) / (a.y - b.y))
 	elif b.y > TOP: b = a.lerp(b, (TOP - a.y) / (b.y - a.y))
 	return [Vector2(a.x, a.z) * size, Vector2(b.x, b.z) * size]
+
+
+## How far a move has carried the body at a moment of its swing. Must mirror Fighter._step_forward.
+static func advance(a: Dictionary, windup: float, t: float) -> float:
+	if a.leap: return float(a.step) * clampf((t - windup * 0.15) / (windup * 0.85), 0.0, 1.0)
+	if a.dash: return float(a.step) * clampf((t - windup) / float(a.active), 0.0, 1.0)
+	var span: float = windup * 0.4 + float(a.active)
+	return float(a.step) * (1.0 - cos(PI * clampf((t - windup * 0.6) / span, 0.0, 1.0))) * 0.5
+
+
+## The ground a move covers, as {lines: [[a, b]], radius}, relative to where it starts (x right, y back).
+## Any enemy whose centre is inside gets hit if they stay there. Used for the marks on the sand.
+static func zone(f: Fighter, move: String, anim: String, target_radius: float) -> Dictionary:
+	var a := DB.attack(move)
+	var edge := (CombatSim.HERO_EDGE if f.def.has("abilities") else CombatSim.EDGE) + target_radius
+	var w: float = float(a.windup) * f.speed_scale / (1.0 + f.haste())
+	if a.projectile > 0.0: return {"lines": [[Vector2(0, -0.6), Vector2(0, -0.6 - float(a.projectile))]], "radius": CombatSim.NET_SIZE + target_radius}
+	var out: Array = []
+	if a.area > 0.0:
+		out.append([Vector2(0, -advance(a, w, w)), Vector2(0, -advance(a, w, w + float(a.active) - LAG))])
+		return {"lines": out, "radius": float(a.area) + edge}
+	var path := bake(f.def.look, a, anim)
+	var lag := LAG if a.dash else 0.0
+	const STEPS := 30
+	var last: Array = []
+	for i in STEPS + 1:
+		var p := float(i) / STEPS
+		var ahead := Vector2(0, -advance(a, w, w + p * float(a.active) - lag))
+		var now: Array = path[roundi(p * SAMPLES)]
+		for k in now.size():
+			out.append([now[k][0] + ahead, now[k][1] + ahead])
+			if last.size() == now.size(): out.append([last[k][1], now[k][1] + ahead])   # joins the tips, for a smooth edge
+		last = now.map(func(s: Array) -> Array: return [s[0] + ahead, s[1] + ahead])
+	return {"lines": out, "radius": edge}
+
+
+## at is relative to the fighter, turned into its own frame.
+static func in_zone(z: Dictionary, at: Vector2) -> bool:
+	for s: Array in z.lines:
+		if Geometry2D.get_closest_point_to_segment(at, s[0], s[1]).distance_to(at) <= z.radius: return true
+	return false
+
+
+## Farthest point straight ahead that every version of a move covers.
+static func range_ahead(f: Fighter, move: String) -> float:
+	var key := ["range", f.kind, move]
+	if not _cache.has(key):
+		var worst := 99.0
+		for anim: String in DB.attack(move).anims:
+			var z := zone(f, move, anim, 0.25)
+			var d := 0.0
+			for s: Array in z.lines: d = maxf(d, maxf(-s[0].y, -s[1].y) + z.radius)
+			while d > 0.3 and not in_zone(z, Vector2(0, -d)): d -= 0.05
+			worst = minf(worst, d)
+		_cache[key] = worst
+	return _cache[key]

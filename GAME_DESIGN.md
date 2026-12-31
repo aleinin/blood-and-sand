@@ -4,14 +4,19 @@ The full vision is a separate design document (working title "Blood & Laurel"). 
 
 - **Skill first.** There are no dice rolls.
 - **The blade is the hitbox.** `scripts/sim/blade.gd` works out where the weapon is from the same poses the animation shows. Players' blades are 8 cm more generous than enemies'.
-- **Weapon identities.** Sword and shield: average damage, sturdy, wide parry timing, cheap blocks, the shield can come up late in a windup, but perfect play pays less. Dual swords: most damage, least health, worst block. Trident and net: least damage, longest reach, most control. `--only=identity` checks these with bots, including a clumsy beginner bot.
-- **Trails** are drawn from the hit test's own path, in the air and on the sand. The reach line marks where a light attack can land and turns gold when one would.
+- **Weapon identities.** The trident sets the bar for fun; lift the others to it rather than cutting it back.
+  - Sword and shield: the easiest. Blocks are cheap and cover almost all round, and any block or parry arms a riposte that floors the enemy. The shield is also a weapon: thrown (it ricochets) or slammed down from a leap.
+  - Dual swords: momentum. Each hit adds frenzy (4% speed and damage, up to 6 stacks), lost on taking a hit. Pounce pins, the whirlwind is steerable, and a perfect dodge resets Viper step.
+  - Trident and net: reach and control.
+  `--only=identity` checks these with bots, including a clumsy beginner bot.
+- **Trails** are drawn from the hit test's own path, in the air and on the sand. **Marks on the sand** (`scripts/view/zone.gd`) show exactly the ground the next attack will hit, including which version of the swing comes next, and enemy attacks on their way. `Blade.zone` uses the same shapes as the hit test; a test compares the two at about 1,500 random positions.
 - **Impale** holds a victim on the spear (`held_by`), then slams them. It is freed if the spearman is interrupted.
 - **Slot machine.** After each first win on a lap, the host rolls three effects per player and each keeps one. The host does all rolling, so results cannot be faked. The next fight waits for everyone; after 45 s the host keeps the rarest for anyone who has not chosen. Rewards reset when a new run starts from the title or lobby.
 - **Laps.** Going again after the Bull adds 40% enemy health and 15% enemy damage per lap.
+- **Knockdowns** last about 2 seconds for enemies, who can be hit while down. Players are safe while down. A launched enemy knocks over companions they crash into.
 - **Commitment.** After the first moment, an attack cannot be steered or cancelled, and it steps the fighter forward.
 - **Give and take.** Every hit staggers. After 2-3 in a row the target braces (blue) for about a second: hits still hurt but no longer interrupt, and enemies use it to answer. A perfect parry removes it. Players get the same protection.
-- **Ultimates** charge mostly from perfect parries and perfect dodges (22% each), a little from damage. They cannot be interrupted.
+- **Ultimates** charge from perfect parries and dodges (40% each), blocks, kills, damage and slowly with time. The aim is several per fight. They cannot be interrupted.
 - **Animation variety.** Each move has several versions, chosen from the attack counter so every player sees the same one.
 - **Everyone starts together.** Online, a fight begins only when every connected player reports it has loaded (20 s limit, and dropped players are not waited for), then counts down.
 - **One rule set.** Enemies send the same inputs as players and obey the same stamina, posture and recovery rules.

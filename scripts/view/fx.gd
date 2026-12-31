@@ -62,3 +62,15 @@ static func ring(parent: Node3D, at: Vector2, size: float, color: Color) -> void
 		var a := TAU * i / 26.0
 		var d := Vector3(sin(a), 0.12, cos(a))
 		burst(parent, Vector3(at.x, 0.1, at.y) + d * size * 0.25, d, 3, 0.09, color, size * 2.6, 0.5, -3.0)
+
+
+## A shield spinning flat through the air.
+static func shield_disc(color: Color) -> Node3D:
+	var out := Node3D.new()
+	for part: Array in [[Vector3(0.62, 0.05, 0.9), color, 0.0], [Vector3(0.68, 0.035, 0.08), Color("d9a441"), 0.44], [Vector3(0.68, 0.035, 0.08), Color("d9a441"), -0.44], [Vector3(0.2, 0.1, 0.2), Color("d9a441"), 0.0]]:
+		var m := MeshInstance3D.new()
+		m.mesh = speck(1.0, part[1])
+		m.scale = part[0]
+		m.position.z = part[2]
+		out.add_child(m)
+	return out

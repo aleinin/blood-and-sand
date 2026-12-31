@@ -1,11 +1,11 @@
 {
  "player": {
   "name": "You",
-  "health": 120,
+  "health": 140,
   "stamina": 100,
   "posture": 100,
-  "speed": 5.1,
-  "sprint": 7.6,
+  "speed": 5.4,
+  "sprint": 7.9,
   "turn": 18,
   "max_staggers": 2,
   "can_parry": true,
@@ -13,10 +13,11 @@
    "light": "gladius_1",
    "heavy": "gladius_heavy",
    "charged": "gladius_charged",
-   "a1": "shield_bash",
-   "a2": "shield_charge",
+   "a1": "shield_throw",
+   "a2": "leap_slam",
    "a3": "spartan_kick",
-   "ult": "ult_sword"
+   "ult": "ult_sword",
+   "riposte": "riposte"
   },
   "look": {
    "height": 1.0,
@@ -26,45 +27,44 @@
    "metal": "a8763a",
    "helmet": "murmillo",
    "shield": "scutum",
-   "weapon": "gladius",
+   "weapon": "spatha",
    "stance": "sword"
   },
   "style": "Sword and shield",
-  "blurb": "Easiest to learn. Hide behind the shield, hit back when it is safe.",
+  "blurb": "Easiest to learn. Block anything, then attack to floor them. Throw your shield.",
   "abilities": [
    {
-    "attack": "shield_bash",
-    "name": "Shield bash",
-    "tip": "Staggers and wrecks balance"
+    "attack": "shield_throw",
+    "name": "Shield throw",
+    "tip": "Ricochets between enemies"
    },
    {
-    "attack": "shield_charge",
-    "name": "Shield charge",
-    "tip": "Rush in and knock down"
+    "attack": "leap_slam",
+    "name": "Mars descends",
+    "tip": "Leap in and slam, flooring everyone near"
    },
    {
     "attack": "spartan_kick",
     "name": "Spartan kick",
-    "tip": "Breaks blocks, launches"
+    "tip": "Launch an enemy into their friends"
    }
   ],
   "ult_name": "Wrath of Capua",
   "ult_tip": "Slam, rush, execute",
-  "guard": 0.45,
+  "guard": 0.3,
   "parry_window": 1.5,
   "parry_stagger": 0.4,
   "guard_cancel": true,
   "red_guard": 0.5,
-  "block_arc": 100,
+  "block_arc": 130,
   "block_speed": 0.62,
-  "block_ult": 3,
-  "mastery": 0.6,
-  "trail": "ffd76a",
-  "reach_arc": 34
+  "block_ult": 8,
+  "mastery": 0.8,
+  "trail": "ffd76a"
  },
  "dual": {
   "name": "You",
-  "health": 85,
+  "health": 100,
   "stamina": 100,
   "posture": 100,
   "speed": 5.6,
@@ -76,7 +76,7 @@
    "light": "dual_1",
    "heavy": "dual_heavy",
    "charged": "dual_charged",
-   "a1": "twin_fang",
+   "a1": "pounce",
    "a2": "whirl_1",
    "a3": "viper_step",
    "ult": "ult_dual"
@@ -93,33 +93,33 @@
    "stance": "dual"
   },
   "style": "Dual swords",
-  "blurb": "High damage, high risk. Dodge in, cut fast, get out.",
-  "guard": 1.7,
+  "blurb": "Every hit builds frenzy: faster and stronger, until you get hit.",
+  "guard": 1.4,
   "abilities": [
    {
-    "attack": "twin_fang",
-    "name": "Twin fang",
-    "tip": "Leap in with both blades"
+    "attack": "pounce",
+    "name": "Pounce",
+    "tip": "Leap on an enemy, pin them and stab"
    },
    {
     "attack": "whirl_1",
     "name": "Whirling blades",
-    "tip": "Three spinning cuts"
+    "tip": "A whirlwind you can steer"
    },
    {
     "attack": "viper_step",
     "name": "Viper step",
-    "tip": "Slip through an enemy, cutting"
+    "tip": "Cut through an enemy. Perfect dodges reset it"
    }
   ],
   "ult_name": "Hundred cuts",
   "ult_tip": "A storm of slashes",
   "trail": "ff5a3c",
-  "reach_arc": 34
+  "frenzy": true
  },
  "net": {
   "name": "You",
-  "health": 95,
+  "health": 110,
   "stamina": 100,
   "posture": 100,
   "speed": 5.0,
@@ -169,12 +169,11 @@
   ],
   "ult_name": "Neptune's wrath",
   "ult_tip": "Nets all around you, then slams",
-  "trail": "3fd6c4",
-  "reach_arc": 15
+  "trail": "3fd6c4"
  },
  "tiro": {
   "name": "Vibius the Tiro",
-  "health": 380,
+  "health": 430,
   "stamina": 90,
   "posture": 80,
   "speed": 4.8,
@@ -220,11 +219,12 @@
     ]
    },
    "evade": 0.55
-  }
+  },
+  "down_time": 2.2
  },
  "quick": {
   "name": "Corax the Quick",
-  "health": 260,
+  "health": 300,
   "stamina": 110,
   "posture": 60,
   "speed": 6.2,
@@ -271,11 +271,12 @@
     ]
    },
    "evade": 0.85
-  }
+  },
+  "down_time": 2.1
  },
  "bull": {
   "name": "The Bull of Capua",
-  "health": 850,
+  "health": 1100,
   "stamina": 170,
   "posture": 190,
   "speed": 4.5,
@@ -349,6 +350,7 @@
    "evade": 0.0
   },
   "flinch": 0.65,
-  "snare_scale": 0.6
+  "snare_scale": 0.6,
+  "down_time": 1.7
  }
 }

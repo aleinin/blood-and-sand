@@ -15,7 +15,7 @@ signal name_changed(value: String)
 signal setting_changed(id: String, on: bool)
 
 const CONTROLS := "WASD move     Mouse aim     Shift sprint     Space dodge\nLeft click attack (hold to charge)     Right click block (tap just before a hit to parry)\nQ  E  F  your weapon's three abilities     R  ultimate, when charged     Middle click lock on"
-const ULT_HINT := "Perfect parries and perfect dodges charge your ultimate fastest. A foe glowing blue has braced: defend, it is their turn.\nThe line on the sand is your reach. It turns gold when a blow would land."
+const ULT_HINT := "Perfect parries and perfect dodges charge your ultimate fastest. A foe glowing blue has braced: defend, it is their turn.\nThe mark on the sand is exactly what your next attack will hit. It turns gold when an enemy is inside."
 const LEGEND := "White circle: block, parry or dodge.   Yellow triangle: heavy, wrecks your guard.   Red cross: cannot be blocked, dodge it."
 
 var settings := {"shake": true, "blood": true, "intent": true, "slowmo": true, "reach": true}
@@ -158,6 +158,7 @@ func title() -> void:
 	_label(LEGEND, 16, Hud.PARCHMENT)
 	_label(ULT_HINT, 16, Hud.PARCHMENT)
 	_button("Quit", get_tree().quit)
+	_label("Version " + str(ProjectSettings.get_setting("application/config/version")), 13, Color("8a7a62"))
 
 
 func message(title_text: String, text: String) -> void:
@@ -180,7 +181,7 @@ func pause(online := false) -> void:
 	_open("MENU" if online else "PAUSED", Hud.GOLD, "The fight goes on while this is open." if online else "")
 	paused = true
 	_button("Resume", func() -> void: resumed.emit())
-	for row: Array in [["shake", "Camera shake"], ["slowmo", "Slow motion"], ["blood", "Blood"], ["intent", "Attack warning symbols"], ["reach", "Show my reach on the sand"]]:
+	for row: Array in [["shake", "Camera shake"], ["slowmo", "Slow motion"], ["blood", "Blood"], ["intent", "Attack warning symbols"], ["reach", "Show my next attack on the sand"]]:
 		var c := CheckButton.new()
 		c.text = row[1]
 		c.button_pressed = settings[row[0]]

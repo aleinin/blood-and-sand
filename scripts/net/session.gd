@@ -14,7 +14,7 @@ signal go(stamp: int, count: float)   ## everyone has loaded: start after this m
 
 enum Role { NONE, HOST, CLIENT }
 
-const VERSION := 3
+const VERSION := 4
 const CHOICE_TIME := 45.0   ## after this, the host picks for anyone who has not
 const WANTS := ["", "light", "dodge", "a1", "a2", "a3", "ult"]
 const CLOTHS := ["8f1d1d", "1f4a7a", "5d7a24", "6a2f7d"]

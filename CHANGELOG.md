@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0
+- A launcher that installs the game and keeps it up to date.
+- The mark on the sand now shows exactly what your next attack will hit. Enemy attacks show theirs the same way.
+- Sword and shield rebuilt: longer blade, ricocheting shield throw, leaping slam, and a riposte after any block.
+- Dual swords rebuilt: frenzy that grows with each hit, a pinning pounce and a steerable whirlwind.
+- Trident and net hits a little harder and is a little tougher.
+- Knockdowns last longer, floored enemies can be hit, and launched enemies bowl others over.
+- Ultimates charge far faster. Enemies have more health to match.
+
 ## 0.5.0
 - Weapon trails that follow the exact path of each blade, a reach line on the sand (can be turned off), and a clearer camera near the bottom wall.
 - Harpoon is now Impale: skewer an enemy, hoist them up and slam them down.

@@ -143,6 +143,11 @@ const ATTACKS := {
 			"sh_l": Vector3(-46, 0, -16), "el_l": Vector3(108, 0, 0), "wr_l": Vector3(-80, 0, 0), "drop": 0.3},
 		{"spine": Vector3(34, 0, 0), "neck": Vector3(-28, 0, 0), "sh_r": Vector3(60, 12, 0), "el_r": Vector3(4, 0, 0), "wr_r": Vector3(-94, 0, 0),
 			"sh_l": Vector3(60, -12, 0), "el_l": Vector3(4, 0, 0), "wr_l": Vector3(-94, 0, 0), "drop": 0.16}],
+	"plunge": [
+		{"spine": Vector3(-6, 0, 0), "neck": Vector3(16, 0, 0), "sh_r": Vector3(150, 0, 12), "el_r": Vector3(70, 0, 0), "wr_r": Vector3(-262, 0, 0),
+			"sh_l": Vector3(150, 0, -12), "el_l": Vector3(70, 0, 0), "wr_l": Vector3(-262, 0, 0), "drop": 0.22},
+		{"spine": Vector3(52, 0, 0), "neck": Vector3(-14, 0, 0), "sh_r": Vector3(56, 0, 4), "el_r": Vector3(16, 0, 0), "wr_r": Vector3(-150, 0, 0),
+			"sh_l": Vector3(56, 0, -4), "el_l": Vector3(16, 0, 0), "wr_l": Vector3(-150, 0, 0), "drop": 0.42}],
 	"net_throw": [
 		{"spine": Vector3(-6, 54, 0), "neck": Vector3(0, -46, 0), "sh_l": Vector3(120, 60, -30), "el_l": Vector3(70, 0, 0), "drop": 0.12},
 		{"spine": Vector3(26, -44, 0), "neck": Vector3(-18, 38, 0), "sh_l": Vector3(84, 6, 0), "el_l": Vector3(4, 0, 0), "drop": 0.16}],

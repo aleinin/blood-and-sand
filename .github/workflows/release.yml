@@ -6,7 +6,20 @@ on:
 permissions:
   contents: write
 jobs:
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./launcher/build.ps1 build/BloodAndSandLauncher.exe
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher
+          path: build/BloodAndSandLauncher.exe
+          if-no-files-found: error
   build:
+    needs: launcher
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -36,7 +49,23 @@ jobs:
         run: |
           mkdir -p build
           godot --headless --path . --export-release Windows build/BloodAndSand.exe
-          test -s build/BloodAndSand.exe
-          cd build && zip -9 BloodAndSand-windows.zip BloodAndSand.exe
+          cd build
+          test -s BloodAndSand.exe
+          test -s BloodAndSand.pck
+          zip -9 BloodAndSand-windows.zip BloodAndSand.exe BloodAndSand.pck
+          # What the launcher reads: version, then hash, size and name of each file.
+          echo "version ${GITHUB_REF_NAME#v}" > manifest.txt
+          for f in BloodAndSand.exe BloodAndSand.pck; do
+            echo "$(sha256sum "$f" | cut -d' ' -f1) $(stat -c %s "$f") $f" >> manifest.txt
+            gzip -9 -n -k "$f"
+          done
+          cat manifest.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: launcher
+          path: build
       - name: Publish
-        run: gh release create "$GITHUB_REF_NAME" build/BloodAndSand-windows.zip --title "Blood and Sand $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md
+        run: |
+          cd build
+          gh release create "$GITHUB_REF_NAME" BloodAndSandLauncher.exe BloodAndSand-windows.zip BloodAndSand.exe.gz BloodAndSand.pck.gz manifest.txt \
+            --title "Blood and Sand $GITHUB_REF_NAME" --notes-file ../RELEASE_NOTES.md
