@@ -1,3 +1,3 @@
 # Development status
 
-Milestone 1 is built and passes its automated tests. It is waiting for a person to play it and approve the combat feel. Nothing from later milestones has been started. See ROADMAP.md.
+Milestone 1 is built and passes its automated tests. The first round of designer feedback is in (speed, patterns, ragdolls, slow motion, dodges). It is waiting for another playtest. Nothing from later milestones has been started. See ROADMAP.md.

@@ -45,15 +45,21 @@ func exchange(attack: String, react: Callable, time := 2.0) -> CombatSim:
 
 
 func _initialize() -> void:
+	_run.call_deferred()   # nodes need a live tree
+
+
+func _run() -> void:
 	var only := ""   # --only=rules or --only=<fight id>, so parts can run side by side
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--only="): only = arg.get_slice("=", 1)
 	if only in ["", "rules"]:
 		test_data()
+		test_patterns()
 		test_defence()
 		test_offence()
 		test_limits()
 		test_network_state()
+		test_ragdoll()
 	if only != "rules": test_balance(only)
 	print("%d passed, %d failed" % [passed, failed])
 	quit(1 if failed else 0)
@@ -63,12 +69,23 @@ func test_data() -> void:
 	for id: String in DB.attack_ids():
 		var a := DB.attack(id)
 		check(a.next == "" or not DB.attack(a.next).is_empty(), id + " next exists")
-		if id.begins_with("tiro") or id.begins_with("bull"):
+		if id.begins_with("tiro") or id.begins_with("bull") or id.begins_with("quick"):
 			check(a.windup >= 0.45, id + " gives at least 450 ms of warning")
 	for fight: Dictionary in DB.fights():
 		for kind: String in fight.enemies:
-			for p: Dictionary in DB.fighter(kind).ai.patterns:
-				for a: String in p.attacks: check(not DB.attack(a).is_empty(), a + " exists")
+			var ai: Dictionary = DB.fighter(kind).ai
+			for p: Array in ai.cycle + ai.get("enraged_cycle", []) + ai.reactions.values():
+				for a: String in p: check(not DB.attack(a).is_empty(), a + " exists")
+
+
+func test_patterns() -> void:
+	for kind: String in ["tiro", "quick", "bull"]:
+		var sim := duel(kind, 3.0)
+		var brain := Brain.new(sim.by_id(2), 1)
+		var seen: Array = []
+		for n in 6: seen.append(brain._choose(sim.by_id(1), 3.0, Vector2.DOWN, sim))
+		check(seen.slice(0, 3) == seen.slice(3, 6), kind + " repeats a learnable cycle")
+		check(seen[0] != seen[1], kind + " cycle has variety")
 
 
 func test_defence() -> void:
@@ -90,24 +107,24 @@ func test_defence() -> void:
 func test_offence() -> void:
 	var sim := duel()
 	for n in 90: sim.step(DT, {1: inp("light"), 2: inp("", false, PI)})
-	check(sim.by_id(2).health < 190.0, "light attack connects in reach")
+	check(sim.by_id(2).health < DB.fighter("tiro").health, "light attack connects in reach")
 	check(sim.by_id(1).attack_serial >= 2, "light attacks chain")
 	var far := duel("tiro", 6.0)
 	for n in 40: far.step(DT, {1: inp("light")})
-	check(far.by_id(2).health == 190.0, "attack misses out of reach")
+	check(far.by_id(2).health == DB.fighter("tiro").health, "attack misses out of reach")
 	var behind := duel()
 	behind.by_id(1).yaw = PI
 	for n in 30: behind.step(DT, {1: inp("light", false, PI)})
-	check(behind.by_id(2).health == 190.0, "attack misses when facing away")
+	check(behind.by_id(2).health == DB.fighter("tiro").health, "attack misses when facing away")
 	var charge := duel()
 	for n in 80:
 		var i := inp("light" if n == 0 else "")
 		i.hold = n < 65
 		charge.step(DT, {1: i})
-	check(charge.by_id(1).attack_id == "gladius_charged" and charge.by_id(2).health <= 146.0, "held attack charges")
+	check(charge.by_id(1).attack_id == "gladius_charged" and charge.by_id(2).health <= DB.fighter("tiro").health - 44.0, "held attack charges")
 	var feint := duel()
 	for n in 40: feint.step(DT, {1: inp("light" if n == 0 else "", n in [4, 5, 6])})
-	check(feint.by_id(2).health == 190.0, "early windup cancels into block")
+	check(feint.by_id(2).health == DB.fighter("tiro").health, "early windup cancels into block")
 
 
 func test_limits() -> void:
@@ -133,6 +150,25 @@ func test_network_state() -> void:
 	check(b.by_id(1).snapshot() == a.by_id(1).snapshot(), "snapshot round trip")
 	var i := FighterInput.unpack(bytes_to_var(var_to_bytes(inp("kick", true, 1.5).pack())))
 	check(i.want == "kick" and i.block and i.yaw == 1.5, "input round trip")
+
+
+func test_ragdoll() -> void:
+	for n in 20:
+		var rig := Rig.new()
+		root.add_child(rig)
+		rig.build(DB.fighter("bull").look)
+		rig.set_pose(Poses.GUARD, 10.0, 1.0, true, DT)
+		rig.position = Vector3(0, 0, 11.0)
+		rig.fall(Vector3(randf_range(-1, 1), 0.5, randf_range(-1, 1)).normalized() * 9.0)
+		var sane := true
+		for t in 240:
+			rig.step_ragdoll(DT, Vector2(0, 11), 0.0)
+			for p in rig.ragdoll.at: sane = sane and p.is_finite() and p.y > 0.0 and p.y < 4.0
+		var fastest := 0.0
+		for i in rig.ragdoll.at.size(): fastest = maxf(fastest, rig.ragdoll.at[i].distance_to(rig.ragdoll._old[i]) / Ragdoll.STEP)
+		check(sane, "ragdoll stays in the arena")
+		check(fastest < 0.8, "ragdoll settles (%.2f m/s)" % fastest)
+		rig.free()
 
 
 func test_balance(only: String) -> void:

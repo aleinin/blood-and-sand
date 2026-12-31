@@ -11,11 +11,12 @@ const PARRY := 0.28
 const PARRY_REARM := 0.25
 const PERFECT_DODGE := 0.12
 const DODGE_IFRAMES := 0.20
-const DODGE_TIME := 0.42
-const DODGE_COST := 20.0
+const DODGE_TIME := 0.46
+const DODGE_LINK := 0.27   ## a dodge flows into the next move from here
+const DODGE_COST := 16.0
 const INPUT_BUFFER := 0.15
-const CHARGE_FULL := 0.75
-const CHARGE_MIN := 0.22
+const CHARGE_FULL := 0.6
+const CHARGE_MIN := 0.16
 const BLOCK_ARC := 80.0
 const BROKEN_TIME := 1.7
 const COUNTER_TIME := 1.5
@@ -117,8 +118,9 @@ func step(dt: float, input: FighterInput, sim: CombatSim) -> void:
 		State.ATTACK: _step_attack(dt, input, sim)
 		State.CHARGE: _step_charge(dt, input, sim)
 		State.DODGE:
-			vel = dodge_dir * lerpf(9.5, 2.0, state_time / DODGE_TIME)
+			vel = dodge_dir * lerpf(13.5, 3.5, state_time / DODGE_TIME)
 			if state_time >= DODGE_TIME: _enter(State.MOVE)
+			elif state_time >= DODGE_LINK and _buffer != "dodge": _try_action(input, sim)
 		State.STAGGER, State.BROKEN, State.DOWN:
 			vel = vel.move_toward(Vector2.ZERO, 18.0 * dt)
 			if state_time >= stun:
@@ -139,7 +141,7 @@ func _tick_resources(dt: float) -> void:
 	if _stagger_reset <= 0.0: _staggers = 0
 	_regen_delay -= dt
 	if _regen_delay <= 0.0 and state != State.ATTACK and state != State.CHARGE:
-		stamina = minf(max_stamina(), stamina + (14.0 if state == State.BLOCK else 34.0) * dt)
+		stamina = minf(max_stamina(), stamina + (18.0 if state == State.BLOCK else 46.0) * dt)
 	if exhausted and stamina >= 30.0: exhausted = false
 	_posture_delay -= dt
 	if _posture_delay <= 0.0 and state != State.BROKEN: posture = maxf(0.0, posture - 16.0 * dt)
@@ -150,7 +152,7 @@ func _tick_resources(dt: float) -> void:
 
 func spend(amount: float) -> void:
 	stamina = maxf(0.0, stamina - amount)
-	_regen_delay = 0.55
+	_regen_delay = 0.4
 	if stamina <= 0.0: exhausted = true
 
 
@@ -165,7 +167,7 @@ func _turn(target: float, rate: float, dt: float) -> void:
 
 
 func _walk(dt: float, input: FighterInput, speed: float) -> void:
-	vel = vel.move_toward(input.move.limit_length(1.0) * speed, 45.0 * dt)
+	vel = vel.move_toward(input.move.limit_length(1.0) * speed, 70.0 * dt)
 
 
 func _step_move(dt: float, input: FighterInput, sim: CombatSim) -> void:
@@ -212,24 +214,24 @@ func _step_attack(dt: float, input: FighterInput, sim: CombatSim) -> void:
 			_enter(State.CHARGE)
 			return
 		var lunging: bool = state_time > w * 0.6
-		vel = vel.move_toward(forward() * float(attack.lunge) if lunging else input.move * 1.2, 60.0 * dt)
+		vel = vel.move_toward(forward() * float(attack.lunge) if lunging else input.move * float(def.speed) * (0.55 if attack.cancel else 0.25), 80.0 * dt)
 	elif state_time < w + attack.active:
 		vel = forward() * float(attack.lunge)
 		sim.sweep(self, state_time - w - dt, state_time - w)
 	else:
 		vel = vel.move_toward(Vector2.ZERO, 40.0 * dt)
 		var rec: float = (state_time - w - attack.active) / attack.recovery
-		if _buffer == "light" and attack.next != "" and rec > 0.3 and stamina > 0.0:
+		if _buffer == "light" and attack.next != "" and rec > 0.1 and stamina > 0.0:
 			_start_attack(attack.next, sim)
-		elif input.chain and rec > 0.3 and not DB.attack(_buffer).is_empty():
+		elif input.chain and rec > 0.2 and not DB.attack(_buffer).is_empty():
 			_start_attack(_buffer, sim)
-		elif rec > 0.45 and _buffer == "dodge" and _try_dodge(input, sim): return
+		elif rec > (0.1 if attack.cancel else 0.35) and _buffer == "dodge" and _try_dodge(input, sim): return
 		elif state_time >= end: _enter(State.MOVE)
 
 
 func _step_charge(dt: float, input: FighterInput, sim: CombatSim) -> void:
 	_turn(input.yaw, 6.0, dt)
-	_walk(dt, input, 1.6)
+	_walk(dt, input, 2.8)
 	if _buffer == "dodge" and _try_dodge(input, sim): return
 	if input.block:
 		_start_block()
@@ -319,7 +321,7 @@ func receive(from: Fighter, sim: CombatSim) -> void:
 	add_posture(float(atk.posture) * 0.7, sim, from)
 	if state == State.BROKEN: return
 	if atk.knockdown and _immune <= 0.0:
-		stun = 1.0
+		stun = 1.1
 		_enter(State.DOWN)
 	else: stagger(0.45 if atk.heavy else 0.32, sim, atk.heavy)
 

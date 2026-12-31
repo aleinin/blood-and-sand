@@ -9,7 +9,7 @@ signal setting_changed(id: String, on: bool)
 const CONTROLS := "WASD move     Mouse aim     Shift sprint     Space dodge\nLeft click attack (hold to charge)     Right click block (tap just before a hit to parry)\nQ shield bash     E shield charge     F kick (breaks blocks)     Middle click lock on"
 const LEGEND := "White circle: block, parry or dodge.   Yellow triangle: heavy, wrecks your guard.   Red cross: cannot be blocked, dodge it."
 
-var settings := {"shake": true, "blood": true, "intent": true}
+var settings := {"shake": true, "blood": true, "intent": true, "slowmo": true}
 var paused := false
 var _box: VBoxContainer
 
@@ -92,7 +92,7 @@ func pause() -> void:
 	_open("PAUSED", Hud.GOLD, "")
 	paused = true
 	_button("Resume", func() -> void: resumed.emit())
-	for row: Array in [["shake", "Camera shake"], ["blood", "Blood"], ["intent", "Attack warning symbols"]]:
+	for row: Array in [["shake", "Camera shake"], ["slowmo", "Slow motion"], ["blood", "Blood"], ["intent", "Attack warning symbols"]]:
 		var c := CheckButton.new()
 		c.text = row[1]
 		c.button_pressed = settings[row[0]]

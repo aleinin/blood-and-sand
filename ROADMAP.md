@@ -2,8 +2,9 @@
 
 ## Milestone 1: combat prototype (current)
 Goal: one fight that is fun by itself.
-- Sword-and-shield gladiator: light chain, heavy, charged, block, parry, perfect parry, dodge, perfect dodge, bash, shield charge, kick
-- Three fights: one recruit, two recruits, the Bull of Capua
+- Sword-and-shield gladiator: light chain, heavy, charged, block, parry, perfect parry, acrobatic dodge, perfect dodge, bash, shield charge, kick
+- Three fights: one recruit, a recruit plus a fast skirmisher, the Bull of Capua
+- Designer feedback, round 1: faster, learnable enemy patterns, fluid ragdoll motion, slow motion, dramatic dodges
 - Generated arena, crowd, HUD, menus
 
 Done when enemy attacks are readable, skill beats button-mashing, tests pass, it is on `main`, and a person has played it and approved the feel.

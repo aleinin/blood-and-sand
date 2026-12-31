@@ -32,6 +32,7 @@ func hurt() -> void:
 
 
 func _process(delta: float) -> void:
+	delta /= maxf(Engine.time_scale, 0.01)
 	_hurt = maxf(0.0, _hurt - delta * 2.2)
 	for w: Dictionary in _words: w.t += delta
 	_words = _words.filter(func(w: Dictionary) -> bool: return w.t < 1.0)

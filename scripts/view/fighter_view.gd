@@ -9,6 +9,12 @@ var rig: Rig
 var hold := 0.0        ## local hit-stop, never touches the simulation
 var victorious := false
 var _tilt: Node3D
+var _push := Vector3.ZERO
+var _lean := Vector2.ZERO
+var _flip := 1.0          ## progress of the current acrobatic dodge
+var _flip_kind := ""
+var _flip_side := 1.0
+var _was_dodging := false
 var _yaw := 0.0
 var _stride := 0.0
 var _shake := 0.0
@@ -53,13 +59,20 @@ func hit_stop(time: float, shake := 0.0) -> void:
 	_shake = maxf(_shake, shake)
 
 
+## A blow landed. dir is the world direction it travels in.
+func punch(dir: Vector2, power: float) -> void:
+	_push = Vector3(dir.x, 0.16 + power * 0.07, dir.y) * (2.6 + power * 2.0)
+	rig.jolt(Vector3(dir.x, 0, dir.y).rotated(Vector3.UP, -_yaw), power * 2.2)
+
+
 func _process(delta: float) -> void:
 	if fighter == null: return
 	_update_ground()
 	if hold > 0.0:
-		hold -= delta
-		_tilt.position.x = randf_range(-1, 1) * _shake
+		hold -= delta / maxf(Engine.time_scale, 0.01)
+		rig.position.x = randf_range(-1, 1) * _shake
 		return
+	rig.position.x = 0.0
 	_shake = 0.0
 	var at := fighter.prev_pos.lerp(fighter.pos, Engine.get_physics_interpolation_fraction())
 	var goal := Vector3(at.x, 0, at.y)
@@ -72,10 +85,20 @@ func _process(delta: float) -> void:
 
 func _animate(delta: float) -> void:
 	var f := fighter
+	if f.state == Fighter.State.DEAD or (f.state == Fighter.State.DOWN and f.state_time < f.stun - 0.32):
+		if rig.ragdoll == null:
+			_flip = 1.0
+			_tilt.transform = Transform3D.IDENTITY
+			rig.fall(_push)
+		rig.step_ragdoll(delta, f.pos, 0.0 if f.state == Fighter.State.DEAD else 2.5)
+		return
+	if rig.ragdoll: rig.rise()
 	var target: Dictionary = Poses.GUARD
+	var damping := 0.62
+	var now := f.state_time + Engine.get_physics_interpolation_fraction() / Engine.physics_ticks_per_second
+	var snap := false
 	var rate := 14.0
 	var spin := 0.0
-	var tip := 0.0
 	var walk := true
 	match f.state:
 		Fighter.State.BLOCK:
@@ -85,51 +108,86 @@ func _animate(delta: float) -> void:
 			target = Poses.attack("overhead", 0)
 			rate = 16.0
 		Fighter.State.DODGE:
-			target = Poses.DODGE
-			rate = 24.0
+			if not _was_dodging: _begin_flip()
+			target = {"roll": Poses.TUCK, "back": Poses.ARCH if _flip < 0.3 else Poses.TUCK, "side": Poses.WHIRL}[_flip_kind]
+			if _flip > 0.68: target = Poses.GUARD   # unfold for the landing
+			rate = 22.0
+			damping = 0.8
 			walk = false
 		Fighter.State.STAGGER:
 			target = Poses.STAGGER
-			rate = 24.0
+			rate = 13.0
+			damping = 0.32
 			walk = false
 		Fighter.State.BROKEN:
 			target = Poses.BROKEN
+			rate = 11.0
+			damping = 0.4
 			walk = false
-		Fighter.State.DOWN, Fighter.State.DEAD:
-			target = Poses.FALLEN
-			walk = false
-			rate = 10.0
-			tip = 86.0
-			if f.state == Fighter.State.DOWN and f.state_time > f.stun - 0.3: tip = 0.0
 		Fighter.State.ATTACK:
-			walk = false
+			walk = f.attack.anim != "kick"
 			var a := f.attack
 			var up := Poses.attack(a.anim, 0)
 			var end := Poses.attack(a.anim, 1)
 			match f.attack_phase():
 				0:
 					target = up
-					rate = 5.0 / f.windup()
+					rate = maxf(16.0, 4.6 / f.windup())
+					damping = 0.8
 				1:
-					var p: float = clampf((f.state_time - f.windup()) / a.active, 0.0, 1.0)
+					var p: float = clampf((now - f.windup()) / a.active, 0.0, 1.0)
 					target = Poses.mix(up, end, 1.0 - pow(1.0 - p, 2.0))
-					rate = 60.0
+					snap = true
 					walk = end.has("run")
 					if a.anim == "spin": spin = p * 360.0
 				2:
 					var r: float = (f.state_time - f.windup() - a.active) / a.recovery
-					target = Poses.mix(end, Poses.GUARD, smoothstep(0.35, 1.0, r))
-					rate = 20.0
+					target = Poses.mix(end, Poses.GUARD, smoothstep(0.15, 0.9, r))
+					rate = 15.0
 		_:
 			if victorious: target = Poses.VICTORY
 	target = target.duplicate()
 	if walk: _add_stride(target, delta)
 	var breath := sin(Time.get_ticks_msec() * (0.006 if f.exhausted else 0.0025) + f.id)
 	target["spine"] = target.get("spine", Vector3.ZERO) + Vector3(breath * (6.0 if f.exhausted else 1.6) + (12.0 if f.exhausted else 0.0), 0, 0)
-	rig.set_pose(target, 1.0 - exp(-rate * delta))
+	# Lean into movement so starts, stops and turns carry weight.
+	_lean = _lean.lerp(f.vel.rotated(_yaw), 1.0 - exp(-9.0 * delta))
+	target["spine"] += Vector3(_lean.y * 2.1, 0, _lean.x * -1.8)
+	rig.set_pose(target, rate, damping, snap, delta)
 	rig.rotation_degrees.y = spin
-	_tilt.rotation_degrees.x = lerpf(_tilt.rotation_degrees.x, tip, 1.0 - exp(-9.0 * delta))
-	_tilt.position = Vector3(0, 0.16 * _tilt.rotation_degrees.x / 86.0, 0)
+	_was_dodging = f.state == Fighter.State.DODGE
+	_apply_flip(delta)
+
+
+func _begin_flip() -> void:
+	var local := fighter.dodge_dir.rotated(_yaw)   # -y is forward
+	_flip = 0.0
+	_flip_side = 1.0 if local.x < 0.0 else -1.0
+	_flip_kind = "roll" if local.y < -0.7 else ("back" if local.y > 0.7 else "side")
+
+
+## Whole-body rotation about the hips. It finishes quickly if the dodge flows into an attack.
+func _apply_flip(delta: float) -> void:
+	if _flip >= 1.0:
+		_tilt.transform = Transform3D.IDENTITY
+		return
+	_flip = minf(1.0, _flip + delta / (Fighter.DODGE_TIME * 0.92 if _was_dodging else 0.12))
+	var p := smoothstep(0.0, 1.0, _flip)
+	var arc := sin(p * PI)
+	var hips := Vector3(0, 0.85, 0)
+	var turn := Basis.IDENTITY
+	var lift := 0.0
+	match _flip_kind:
+		"roll":
+			turn = Basis(Vector3.RIGHT, -TAU * p)
+			lift = -0.34 * arc
+		"back":
+			turn = Basis(Vector3.RIGHT, TAU * p)
+			lift = 0.62 * arc
+		"side":
+			turn = Basis(Vector3.BACK, _flip_side * 0.75 * arc) * Basis(Vector3.UP, _flip_side * TAU * p)
+			lift = -0.08 * arc
+	_tilt.transform = Transform3D(turn, hips - turn * hips + Vector3(0, lift, 0))
 
 
 func _add_stride(target: Dictionary, delta: float) -> void:

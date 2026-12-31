@@ -12,7 +12,7 @@ A real-time gladiator action roguelite for Windows, built in Godot 4.8. Current 
 | WASD / mouse | Move / aim |
 | Left click (hold) | Light attack chain (heavy or charged attack) |
 | Right click | Block. Tap just before impact to parry |
-| Space | Dodge |
+| Space | Dodge: forward roll, back-flip or side spin, depending on direction |
 | Shift | Sprint |
 | Q / E / F | Shield bash / shield charge / kick (breaks blocks) |
 | Middle click, wheel | Lock on, switch target |
@@ -30,8 +30,10 @@ godot --path . -- --demo=2 --shots=C:/some/folder
 Add `-- --only=rules` (or `first_blood`, `pair`, `bull`) to run one part of the main suite; the parts can run side by side.
 The last command has a bot play fight 2 and saves screenshots.
 
+To run every part at once in Git Bash: `./run_checks.sh <path to the Godot console exe>`. To render the dodges and a knockdown in stages: `godot --path . --script res://tests/pose_sheet.gd -- <folder>`.
+
 ## Add content
 Edit the JSON in `data/`: `attacks.json` (timing, reach, damage), `fighters.json` (stats, look, AI patterns), `fights.json` (encounters).
 
 ## Replace the generated art
-`scripts/view/rig.gd` builds the body from shapes. A real model needs a node with the same surface: `build`, `set_pose`, `flash`, `blade_tip`, `blade_base`. Combat never reads anything from the visuals.
+`scripts/view/rig.gd` builds the body from shapes. A real model needs a node with the same surface: `build`, `set_pose`, `jolt`, `fall`, `rise`, `step_ragdoll`, `flash`, `blade_tip`, `blade_base`. Combat never reads anything from the visuals.

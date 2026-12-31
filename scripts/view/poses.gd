@@ -22,15 +22,20 @@ const BROKEN := {
 	"wr_r": Vector3(-60, 0, 0), "sh_l": Vector3(12, 0, -14), "el_l": Vector3(16, 0, 0), "shield": Vector3(-30, 40, 0),
 	"th_l": Vector3(82, 0, 0), "kn_l": Vector3(-88, 0, 0), "th_r": Vector3(4, 0, 0), "kn_r": Vector3(-88, 0, 0), "drop": 0.42,
 }
-const DODGE := {
-	"spine": Vector3(38, 0, 0), "neck": Vector3(-24, 0, 0), "sh_r": Vector3(-30, 0, 20), "el_r": Vector3(70, 0, 0),
-	"wr_r": Vector3(-30, 0, 0), "sh_l": Vector3(50, 0, 0), "el_l": Vector3(80, 0, 0),
-	"th_l": Vector3(70, 0, 0), "kn_l": Vector3(-80, 0, 0), "th_r": Vector3(-20, 0, 0), "kn_r": Vector3(-70, 0, 0), "drop": 0.3,
+const TUCK := {
+	"spine": Vector3(58, 0, 0), "neck": Vector3(34, 0, 0), "sh_r": Vector3(52, 0, 24), "el_r": Vector3(70, 0, 0),
+	"wr_r": Vector3(-70, 0, 0), "sh_l": Vector3(70, 0, -10), "el_l": Vector3(70, 0, 0), "shield": Vector3(20, 0, 0),
+	"th_l": Vector3(104, 0, -4), "kn_l": Vector3(-118, 0, 0), "th_r": Vector3(88, 0, 4), "kn_r": Vector3(-112, 0, 0),
 }
-const FALLEN := {
-	"spine": Vector3(-6, 8, 0), "neck": Vector3(-10, 30, 0), "sh_r": Vector3(0, 0, 70), "el_r": Vector3(20, 0, 0),
-	"wr_r": Vector3(-80, 0, 0), "sh_l": Vector3(0, 0, -62), "el_l": Vector3(30, 0, 0), "shield": Vector3(-80, 0, 0),
-	"th_l": Vector3(24, 0, -10), "kn_l": Vector3(-40, 0, 0), "th_r": Vector3(4, 0, 12), "kn_r": Vector3(-8, 0, 0),
+const ARCH := {
+	"spine": Vector3(-34, 0, 0), "neck": Vector3(-34, 0, 0), "sh_r": Vector3(150, 0, 34), "el_r": Vector3(10, 0, 0),
+	"wr_r": Vector3(-86, 0, 0), "sh_l": Vector3(130, 0, -40), "el_l": Vector3(14, 0, 0), "shield": Vector3(-40, 0, 0),
+	"th_l": Vector3(38, 0, -6), "kn_l": Vector3(-64, 0, 0), "th_r": Vector3(-10, 0, 6), "kn_r": Vector3(-40, 0, 0),
+}
+const WHIRL := {
+	"spine": Vector3(30, -30, 0), "neck": Vector3(-20, 24, 0), "sh_r": Vector3(70, -70, 10), "el_r": Vector3(8, 0, 0),
+	"wr_r": Vector3(-88, 0, 0), "sh_l": Vector3(60, 60, -20), "el_l": Vector3(20, 0, 0), "shield": Vector3(0, 60, 0),
+	"th_l": Vector3(84, 0, -14), "kn_l": Vector3(-96, 0, 0), "th_r": Vector3(-26, 0, 26), "kn_r": Vector3(-22, 0, 0), "drop": 0.36,
 }
 const VICTORY := {
 	"spine": Vector3(-8, 0, 0), "neck": Vector3(-14, 0, 0), "sh_r": Vector3(168, 0, 12), "el_r": Vector3(8, 0, 0),

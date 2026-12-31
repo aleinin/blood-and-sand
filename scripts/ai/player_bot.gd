@@ -7,6 +7,7 @@ var skill := 1.0
 var rng := RandomNumberGenerator.new()
 var _serial := {}
 var _plan := {}
+var _dodge := {}
 
 
 func _init(f: Fighter, p_skill: float, seed_value: int) -> void:
@@ -31,11 +32,15 @@ func think(_dt: float, sim: CombatSim) -> FighterInput:
 		if _serial.get(threat.id, -1) != threat.attack_serial:
 			_serial[threat.id] = threat.attack_serial
 			_plan[threat.id] = rng.randf() < skill
+			_dodge[threat.id] = rng.randf() < 0.3
 		if _plan[threat.id]:
 			var left: float = threat.windup() - threat.state_time
 			if threat.attack.intent == "red":
 				input.move = dir.orthogonal()
 				if left < 0.05 and me.state != Fighter.State.DODGE: input.want = "dodge"
+			elif _dodge[threat.id]:
+				input.move = [dir.orthogonal(), -dir.orthogonal(), -dir][threat.attack_serial % 3]
+				if left < 0.02 and me.state != Fighter.State.DODGE: input.want = "dodge"
 			elif left < 0.09: input.block = true
 			return input
 	if to.length() > 2.0: input.move = dir

@@ -16,13 +16,16 @@ var _seen_serial := 0
 var _guard_in := -1.0
 var _guard_for := 0.0
 var _target_guarding := 0.0
+var _beat := 0
+var _reacted := false
+var _was_enraged := false
 
 
 func _init(fighter: Fighter, seed_value := 0) -> void:
 	me = fighter
 	ai = fighter.def.ai
 	rng.seed = seed_value + fighter.id * 7919
-	timer = rng.randf_range(0.9, 1.6)
+	timer = rng.randf_range(0.5, 0.9)
 
 
 func think(dt: float, sim: CombatSim) -> FighterInput:
@@ -46,7 +49,7 @@ func think(dt: float, sim: CombatSim) -> FighterInput:
 		Mode.CIRCLE:
 			var want: float = ai.range
 			var radial := clampf((dist - want) * 1.2, -1.0, 1.0)
-			input.move = (dir * radial + dir.orthogonal() * strafe * 0.45).limit_length(1.0)
+			input.move = (dir * radial + dir.orthogonal() * strafe * 0.6).limit_length(1.0)
 			input.sprint = dist > want + 3.5
 			if me.pos.length() > CombatSim.ARENA_RADIUS - 1.5: strafe = -strafe if rng.randf() < 0.05 else strafe
 			if timer <= 0.0:
@@ -74,7 +77,7 @@ func _commit(input: FighterInput, dir: Vector2, dist: float, sim: CombatSim) -> 
 		sequence.pop_front()
 		if not sequence.is_empty() and rng.randf() < float(ai.mistake): sequence.clear()   # loses nerve mid-combo
 	if sequence.is_empty():
-		if me.state != Fighter.State.ATTACK: _disengage(sim, 0.5)
+		if me.state != Fighter.State.ATTACK: _disengage(sim, 0.3)
 		return
 	var next := DB.attack(sequence[0])
 	if me.state == Fighter.State.ATTACK:
@@ -110,22 +113,22 @@ func _consider_guard(dt: float, target: Fighter, dist: float) -> void:
 		if _guard_in <= 0.0: _guard_for = rng.randf_range(0.4, 0.9)
 
 
+## Plays the fighter's fixed cycle in order so it can be learned. A reaction may cut in, but never twice running.
 func _choose(target: Fighter, dist: float, dir: Vector2, sim: CombatSim) -> Array:
 	var facts := {
 		"blocking": _target_guarding > 0.7,
-		"retreating": target.vel.dot(dir) > 2.0 and dist > 3.0,
-		"enraged": me.enraged,
+		"retreating": target.vel.dot(dir) > 2.5 and dist > 3.5,
 		"surrounded": sim.enemies_of(me).filter(func(o: Fighter) -> bool: return o.pos.distance_to(me.pos) < 3.0).size() > 1,
 	}
-	var pool: Array = []
-	var total := 0.0
-	for p: Dictionary in ai.patterns:
-		if p.has("when") and not facts[p.when]: continue
-		if dist < float(p.get("min", 0.0)): continue
-		pool.append(p)
-		total += float(p.weight)
-	var roll := rng.randf() * total
-	for p: Dictionary in pool:
-		roll -= float(p.weight)
-		if roll <= 0.0: return p.attacks.duplicate()
-	return pool[0].attacks.duplicate()
+	if not _reacted:
+		for when: String in ai.reactions:
+			if facts[when]:
+				_reacted = true
+				return ai.reactions[when].duplicate()
+	_reacted = false
+	if me.enraged and not _was_enraged:
+		_was_enraged = true
+		_beat = 0
+	var cycle: Array = ai.enraged_cycle if me.enraged else ai.cycle
+	_beat += 1
+	return cycle[(_beat - 1) % cycle.size()].duplicate()

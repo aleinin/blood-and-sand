@@ -1,7 +1,7 @@
 class_name Rig
 extends Node3D
 ## Procedural gladiator body. To use real models later, make another node with the same
-## surface: build(look), set_pose(pose, weight), flash(color), blade_tip, blade_base.
+## surface: build(look), set_pose(...), jolt, fall, rise, step_ragdoll, flash(color), blade_tip, blade_base.
 
 const JOINTS := ["pelvis", "spine", "neck", "sh_r", "el_r", "wr_r", "sh_l", "el_l", "th_l", "kn_l", "th_r", "kn_r"]
 
@@ -14,6 +14,11 @@ var _hip_height := 0.95
 var _flash_material := StandardMaterial3D.new()
 var _meshes: Array[MeshInstance3D] = []
 var _flash := 0.0
+var ragdoll: Ragdoll
+var _speed: Dictionary = {}
+var _rise := 0.0
+var _fallen: Dictionary = {}
+var _fallen_at := Vector3.ZERO
 
 
 func build(look: Dictionary) -> void:
@@ -189,25 +194,111 @@ func _round_shield(cloth: Material, metal: Material) -> void:
 	ball(shield, Vector3(0.09, 0.09, 0.07), Vector3(0, 0, -0.03), metal)
 
 
-## Blend toward a pose. Angles are degrees; missing joints relax to zero.
-func set_pose(target: Dictionary, weight: float) -> void:
+## Follow a pose. Angles are degrees. Low damping lets limbs overshoot and settle.
+## snap = true tracks exactly, and the swing's momentum carries on into the next pose.
+func set_pose(target: Dictionary, rate: float, damping: float, snap: bool, delta: float) -> void:
+	delta = minf(delta, 0.05)
+	var steps := maxi(1, ceili(rate * delta / 0.3))
+	var dt := delta / steps
 	for id: String in JOINTS:
-		pose[id] = (pose.get(id, Vector3.ZERO) as Vector3).lerp(target.get(id, Vector3.ZERO), weight)
-		joints[id].rotation_degrees = pose[id]
-	pose["drop"] = lerpf(pose.get("drop", 0.0), target.get("drop", 0.0), weight)
-	pose["shield"] = (pose.get("shield", Vector3.ZERO) as Vector3).lerp(target.get("shield", Vector3.ZERO), weight)
-	joints.pelvis.position.y = _hip_height - float(pose.drop)
+		var a: Vector3 = pose.get(id, Vector3.ZERO)
+		var v: Vector3 = _speed.get(id, Vector3.ZERO)
+		var goal: Vector3 = target.get(id, Vector3.ZERO)
+		if snap:
+			v = ((goal - a) / maxf(delta, 0.001)).limit_length(1400.0) * 0.6
+			a = goal
+		else:
+			for n in steps:
+				v += ((goal - a) * rate * rate - v * 2.0 * damping * rate) * dt
+				a += v * dt
+		pose[id] = a
+		_speed[id] = v
+		joints[id].rotation_degrees = a
+	var w := 1.0 - exp(-rate * delta)
+	pose["drop"] = lerpf(pose.get("drop", 0.0), target.get("drop", 0.0), w)
+	pose["shield"] = (pose.get("shield", Vector3.ZERO) as Vector3).lerp(target.get("shield", Vector3.ZERO), w)
+	joints.pelvis.position = Vector3(0, _hip_height - float(pose.drop), 0)
+	if _rise > 0.0:   # climb out of the ragdoll into the animation
+		_rise = maxf(0.0, _rise - delta / 0.32)
+		var t := 1.0 - _rise * _rise * (3.0 - 2.0 * _rise)
+		for id: String in JOINTS:
+			joints[id].quaternion = (_fallen[id] as Quaternion).slerp(joints[id].quaternion, t)
+		joints.pelvis.position = _fallen_at.lerp(joints.pelvis.position, t)
 	# Shield rides on the left hand but keeps a body-space facing.
-	var hand: Vector3 = global_transform.affine_inverse() * (joints.el_l.global_transform * Vector3(0, -0.2, 0))
 	shield.basis = Basis.from_euler((pose.shield as Vector3) * PI / 180.0)
-	shield.position = hand + shield.basis * Vector3(0, 0, -0.09)
+	shield.position = to_local(joints.el_l.to_global(Vector3(0, -0.2, 0))) + shield.basis * Vector3(0, 0, -0.09)
 
 
-func flash(color: Color, strength := 0.75) -> void:
+## Knock the body about without leaving the animation. dir is in body space, -z forward.
+func jolt(dir: Vector3, power: float) -> void:
+	var kicks := {
+		"spine": Vector3(dir.z * -150.0, randf_range(-90, 90) + dir.x * 70.0, dir.x * -130.0),
+		"neck": Vector3(dir.z * 190.0, randf_range(-90, 90), dir.x * 150.0),
+		"pelvis": Vector3(dir.z * -50.0, 0, dir.x * -50.0),
+		"sh_l": Vector3(randf_range(20, 130), 0, randf_range(-150, -30)), "el_l": Vector3(randf_range(-120, 60), 0, 0),
+		"sh_r": Vector3(randf_range(20, 130), 0, randf_range(30, 150)), "el_r": Vector3(randf_range(-120, 60), 0, 0),
+		"kn_l": Vector3(-90, 0, 0), "kn_r": Vector3(-90, 0, 0),
+	}
+	for id: String in kicks: _speed[id] = (_speed.get(id, Vector3.ZERO) as Vector3) + kicks[id] * power
+
+
+func fall(push: Vector3) -> void:
+	var j := func(id: String, at: Vector3) -> Vector3: return joints[id].to_global(at)
+	var points: Array[Vector3] = [
+		j.call("pelvis", Vector3.ZERO), j.call("spine", Vector3(0, 0.41, 0)), j.call("neck", Vector3(0, 0.2, 0)),
+		j.call("el_r", Vector3.ZERO), j.call("wr_r", Vector3.ZERO), j.call("el_l", Vector3.ZERO), j.call("el_l", Vector3(0, -0.29, 0)),
+		j.call("kn_r", Vector3.ZERO), j.call("kn_r", Vector3(0, -0.4, 0)), j.call("kn_l", Vector3.ZERO), j.call("kn_l", Vector3(0, -0.4, 0)),
+		j.call("sh_r", Vector3.ZERO), j.call("sh_l", Vector3.ZERO), j.call("th_r", Vector3.ZERO), j.call("th_l", Vector3.ZERO)]
+	_rise = 0.0
+	ragdoll = Ragdoll.new(points, push)
+
+
+func rise() -> void:
+	for id: String in JOINTS:
+		_fallen[id] = joints[id].quaternion.normalized()
+		joints[id].scale = Vector3.ONE
+	_fallen_at = joints.pelvis.position
+	_speed.clear()
+	_rise = 1.0
+	ragdoll = null
+
+
+func step_ragdoll(delta: float, tether: Vector2, pull: float) -> void:
+	ragdoll.step(delta, tether, pull)
+	var p := ragdoll.at
+	var hips := p[Ragdoll.HIP_R] - p[Ragdoll.HIP_L]
+	var chest := p[Ragdoll.SH_R] - p[Ragdoll.SH_L]
+	joints.pelvis.global_transform = Transform3D(_frame(p[Ragdoll.CHEST] - p[Ragdoll.PELVIS], hips), p[Ragdoll.PELVIS])
+	_aim("spine", p[Ragdoll.CHEST] - p[Ragdoll.PELVIS], chest)
+	_aim("neck", p[Ragdoll.HEAD] - p[Ragdoll.CHEST], chest)
+	for row: Array in [["sh_r", Ragdoll.SH_R, Ragdoll.EL_R], ["el_r", Ragdoll.EL_R, Ragdoll.HAND_R], ["sh_l", Ragdoll.SH_L, Ragdoll.EL_L], ["el_l", Ragdoll.EL_L, Ragdoll.HAND_L]]:
+		_aim(row[0], p[row[1]] - p[row[2]], chest)
+	for row: Array in [["th_r", Ragdoll.HIP_R, Ragdoll.KN_R], ["kn_r", Ragdoll.KN_R, Ragdoll.FT_R], ["th_l", Ragdoll.HIP_L, Ragdoll.KN_L], ["kn_l", Ragdoll.KN_L, Ragdoll.FT_L]]:
+		_aim(row[0], p[row[1]] - p[row[2]], hips)
+	joints.wr_r.rotation_degrees = (joints.wr_r.rotation_degrees as Vector3).lerp(Vector3(-80, 0, 0), 1.0 - exp(-6.0 * delta))
+	var strap: Transform3D = joints.el_l.global_transform
+	shield.global_transform = Transform3D(strap.basis * Basis(Vector3.RIGHT, deg_to_rad(-90)), strap * Vector3(0, -0.2, 0))
+	shield.position += shield.basis * Vector3(0, 0, -0.09)
+	if shield.global_position.y < 0.12: shield.global_position.y = 0.12
+
+
+func _frame(up: Vector3, right: Vector3) -> Basis:
+	var y := up.normalized()
+	var x := right - y * right.dot(y)
+	if x.length() < 0.01: x = y.cross(Vector3.FORWARD) if absf(y.z) < 0.9 else y.cross(Vector3.RIGHT)
+	x = x.normalized()
+	return Basis(x, y, x.cross(y)) * Basis.from_scale(Vector3.ONE * scale.x)
+
+
+func _aim(id: String, up: Vector3, right: Vector3) -> void:
+	joints[id].global_basis = _frame(up, right)
+
+
+func flash(color: Color, strength := 0.5) -> void:
 	_flash_material.albedo_color = color
 	_flash = strength
 
 
 func _process(delta: float) -> void:
-	_flash = maxf(0.0, _flash - delta * 5.0)
+	_flash = maxf(0.0, _flash - delta / maxf(Engine.time_scale, 0.01) * 7.0)
 	_flash_material.albedo_color.a = _flash
