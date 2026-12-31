@@ -1,0 +1,97 @@
+extends SceneTree
+## Sends real key and mouse events through the full game scene.
+
+var failed := 0
+var game: Node
+
+
+func check(ok: bool, label: String) -> void:
+	print(("ok    " if ok else "FAIL  ") + label)
+	if not ok: failed += 1
+
+
+func key(code: int, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code as Key
+	e.keycode = code as Key
+	e.pressed = down
+	Input.parse_input_event(e)
+
+
+func mouse(button: int, down: bool) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = button as MouseButton
+	e.pressed = down
+	e.position = Vector2(800, 200)
+	Input.parse_input_event(e)
+
+
+func ticks(n: int) -> void:
+	for i in n: await physics_frame
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	game = load("res://scenes/main.tscn").instantiate()
+	root.add_child(game)
+	await ticks(3)
+	check(game.menu.visible and not game.running, "starts on the menu")
+	game.menu.fight_chosen.emit(0)
+	game.brains.clear()   # enemy stands still
+	await ticks(3)
+	var me: Fighter = game.me
+	var y := me.pos.y
+	key(KEY_W, true)
+	await ticks(20)
+	key(KEY_W, false)
+	check(me.pos.y < y - 0.5, "W moves up the screen")
+	await ticks(10)
+	mouse(MOUSE_BUTTON_LEFT, true)
+	await ticks(3)
+	mouse(MOUSE_BUTTON_LEFT, false)
+	await ticks(2)
+	check(me.attack_id == "gladius_1", "click is a light attack")
+	await ticks(60)
+	mouse(MOUSE_BUTTON_LEFT, true)
+	await ticks(75)
+	check(me.state == Fighter.State.CHARGE, "holding charges")
+	mouse(MOUSE_BUTTON_LEFT, false)
+	await ticks(3)
+	check(me.attack_id == "gladius_charged", "release swings the charged attack")
+	await ticks(70)
+	mouse(MOUSE_BUTTON_RIGHT, true)
+	await ticks(3)
+	check(me.state == Fighter.State.BLOCK, "right click blocks")
+	mouse(MOUSE_BUTTON_RIGHT, false)
+	await ticks(60)
+	for row: Array in [[KEY_Q, "shield_bash"], [KEY_F, "kick"], [KEY_E, "shield_charge"]]:
+		key(row[0], true)
+		await ticks(3)
+		key(row[0], false)
+		check(me.attack_id == row[1], row[1] + " key works")
+		await ticks(120)
+	key(KEY_SPACE, true)
+	await ticks(3)
+	key(KEY_SPACE, false)
+	check(me.state == Fighter.State.DODGE, "space dodges")
+	await ticks(40)
+	mouse(MOUSE_BUTTON_MIDDLE, true)
+	mouse(MOUSE_BUTTON_MIDDLE, false)
+	await ticks(3)
+	check(game.local.locked != null, "middle click locks on")
+	key(KEY_ESCAPE, true)
+	key(KEY_ESCAPE, false)
+	await ticks(3)
+	check(game.menu.paused and not game.running, "escape pauses")
+	key(KEY_ESCAPE, true)
+	key(KEY_ESCAPE, false)
+	await ticks(3)
+	check(game.running, "escape resumes")
+	game.sim.by_id(2)._enter(Fighter.State.DEAD)
+	await ticks(170)
+	check(game.menu.visible and not game.running, "fight end shows the result")
+	print("input tests: %d failed" % failed)
+	quit(1 if failed else 0)

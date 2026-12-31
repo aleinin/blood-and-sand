@@ -1,0 +1,5 @@
+[
+  {"id": "first_blood", "title": "First Blood", "blurb": "One nervous recruit. Learn his swings.", "enemies": ["tiro"]},
+  {"id": "pair", "title": "Two from the Cells", "blurb": "Outnumbered. Watch your flanks.", "enemies": ["tiro", "tiro"]},
+  {"id": "bull", "title": "The Bull of Capua", "blurb": "Dodge the red attacks. Punish the misses.", "enemies": ["bull"]}
+]
